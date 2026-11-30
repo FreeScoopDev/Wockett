@@ -24,8 +24,12 @@ final class SmokeTests: XCTestCase {
             // ("no matches found for Descendants matching type BannerNotification").
             // Returning false lets XCTest carry on; banners never block a tap.
             guard alert.elementType == .alert else { return false }
-            for title in ["Don't Allow", "Not Now", "OK", "Allow", "Cancel"] where alert.buttons[title].exists {
-                alert.buttons[title].tap()
+            // firstMatch: on iOS 27 a permission alert lists each button twice,
+            // one nested in the other (same identifier and label), so a plain
+            // `buttons[title].tap()` fails with "Multiple matching elements".
+            // That failed 46 of 57 tests on the first Xcode 27 CI run.
+            for title in ["Don't Allow", "Not Now", "OK", "Allow", "Cancel"] where alert.buttons[title].firstMatch.exists {
+                alert.buttons[title].firstMatch.tap()
                 self?.interruptionHandled = true
                 return true
             }
@@ -834,7 +838,7 @@ final class SmokeTests: XCTestCase {
         start.tap()
         let alert = app.alerts["Walk Already Active"]
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "A second walk must be refused with the alert")
-        alert.buttons["OK"].tap()
+        alert.buttons["OK"].firstMatch.tap()
         XCTAssertTrue(start.waitForExistence(timeout: 5), "The review must stay up when nothing started")
     }
 
