@@ -35,8 +35,9 @@ final class HowToVideoTests: XCTestCase {
         // one that has slid away fails the test at the tap, so let it be.
         addUIInterruptionMonitor(withDescription: "Permission alert") { alert in
             guard alert.elementType == .alert else { return false }
-            for title in ["Allow While Using App", "Allow Once", "Allow", "OK"] where alert.buttons[title].exists {
-                alert.buttons[title].tap()
+            // firstMatch: iOS 27 lists each alert button twice (see SmokeTests).
+            for title in ["Allow While Using App", "Allow Once", "Allow", "OK"] where alert.buttons[title].firstMatch.exists {
+                alert.buttons[title].firstMatch.tap()
                 return true
             }
             return false
@@ -79,7 +80,7 @@ final class HowToVideoTests: XCTestCase {
     /// interaction, and a test that next waits (video 5) never makes one.
     private func allowLocationIfAsked() {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let allow = springboard.alerts.buttons["Allow While Using App"]
+        let allow = springboard.alerts.buttons["Allow While Using App"].firstMatch
         if allow.waitForExistence(timeout: 3) { allow.tap() }
     }
 
