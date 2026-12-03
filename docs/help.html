@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- Made by scripts/help_page.py from Help/HelpGuide.json. Edit the JSON and run the script; never edit this file. -->
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -22,6 +23,70 @@
     <meta name="twitter:card" content="summary_large_image">
     <link rel="stylesheet" href="assets/site.css">
     <link rel="stylesheet" href="assets/home.css">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "My steps show 0",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Wockett reads steps from Apple Health. Check that Wockett has Health access in the Health app under Sharing. Still stuck? In Settings → Tracking, switch Data source to App Only and back to Apple Health."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "I got the \"untracked walk\" notification hours later",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "iOS only lets Wockett check in the background a few times a day, so this notice arrives after your walk, not during it. If Wockett is open, Home offers to start tracking straight away."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Challenges or the community won't load",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Challenges, shared routes and the achievement feed need you to be signed in to iCloud in the iPhone Settings app."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Will my walks move to a new iPhone?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Your history syncs through your own private iCloud, so signing in with the same Apple Account brings it back."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Routes says my location is off",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Wockett plans routes from where you are, so with Location off it tells you before you search. Tap Choose a starting place and search for an address, park or station: Find Routes and Trails then work from there. Or tap Plan on the map to draw a route yourself, or turn Location back on in the iPhone Settings app. If you start a route that begins far from you, Wockett asks first."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "I pressed Finish by accident",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Finishing needs a one-second hold, then a confirmation. Tap Keep walking and nothing is lost."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Where is Wockett available?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Wockett is free on the App Store for iPhone and iPad. If you can't find it, it may not be offered in your country's App Store yet: email support@wockett.app and tell us where you are."
+          }
+        }
+      ]
+    }
+    </script>
 </head>
 <body class="wockett-home">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -40,6 +105,13 @@
 <h1>Wockett Help</h1>
 <p class="page-lede">Tips &amp; tricks for getting the most out of every walk.</p>
 
+<div class="help-search" id="help-search" role="search" hidden>
+    <label for="help-search-field">Search help</label>
+    <input type="search" id="help-search-field" autocomplete="off" spellcheck="false" placeholder="Steps, pets, routes…">
+    <p class="search-status" id="help-search-status" aria-live="polite"></p>
+    <p class="search-empty" id="help-search-empty" hidden>No matches. <a href="mailto:support@wockett.app">Email support</a></p>
+</div>
+
 <nav class="toc" aria-label="Help topics">
     <a href="#start">Getting started</a>
     <a href="#pets">Walking your dog</a>
@@ -51,12 +123,11 @@
     <a href="#new">What's new</a>
 </nav>
 
-    <!-- ============ GETTING STARTED ============ -->
     <section id="start">
         <h2>Getting started</h2>
         <p class="lead">Wockett has five tabs: Health, Routes, Home, Community and Settings. Home is where every walk starts.</p>
 
-        <div class="card" id="your-first-walk">
+        <div class="card" data-search id="your-first-walk">
             <h3>Your first walk</h3>
             <p class="sub">Pick an activity, start it, and finish when you're done.</p>
             <div class="shots">
@@ -74,15 +145,15 @@
                 <li>Your summary shows distance, splits, records and your crew's progress. Tap <span class="ui">Done</span>.</li>
             </ol>
             <div class="note">The first time, Wockett asks for Apple Health (for your steps) and Location (for the map). Notifications start quiet; turn on full alerts any time in <span class="ui">Settings → Notifications → Turn On Alerts</span>.</div>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Your%20first%20walk">Email support</a></p>
         </div>
     </section>
 
-    <!-- ============ PETS ============ -->
     <section id="pets">
         <h2>Walking your dog</h2>
         <p class="lead">Add your pets once, and they earn credit for every walk they join.</p>
 
-        <div class="card" id="add-a-pet">
+        <div class="card" data-search id="add-a-pet">
             <h3>Add a pet</h3>
             <div class="shots">
                 <img class="shot" src="help/pets-home-crew-add-your-dog.jpg" alt="Home, Crew Add your dog" width="598" height="1300" loading="lazy">
@@ -97,9 +168,10 @@
                 <li>Tap <span class="ui">Save</span>.</li>
             </ol>
             <div class="note">Walking someone else's dog? Turn on <span class="ui">This pet has an owner to notify</span> and add the owner's name and phone. Like the rest of the pet's profile, it's kept on your devices and in your private iCloud, and never sent to us.</div>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Add%20a%20pet">Email support</a></p>
         </div>
 
-        <div class="card" id="choose-who-comes-along">
+        <div class="card" data-search id="choose-who-comes-along">
             <h3>Choose who comes along</h3>
             <div class="shots">
                 <img class="shot" src="help/pets-my-pets-toggles.jpg" alt="My Pets toggles" width="598" height="1300" loading="lazy">
@@ -111,9 +183,10 @@
                 <li>A pet added mid-walk gets credit from the moment they join.</li>
                 <li>To text the owner, tap <span class="ui">Send the owner an update</span> during the walk.</li>
             </ol>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Choose%20who%20comes%20along">Email support</a></p>
         </div>
 
-        <div class="card" id="see-your-pet-s-progress">
+        <div class="card" data-search id="see-your-pet-s-progress">
             <h3>See your pet's progress</h3>
             <div class="shots">
                 <img class="shot" src="help/pets-home-crew-rings.jpg" alt="Home crew rings" width="598" height="1300" loading="lazy">
@@ -125,15 +198,15 @@
                 <li><span class="ui">Health → Insights</span> shows each pet's weekly and monthly totals.</li>
             </ol>
             <div class="note">Pet steps are worked out from the distance they walked with you, not from Apple Health.</div>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20See%20your%20pet%27s%20progress">Email support</a></p>
         </div>
     </section>
 
-    <!-- ============ CHALLENGES ============ -->
     <section id="challenges">
         <h2>Challenges</h2>
         <p class="lead">Set a goal, pick a deadline, and see who gets there first on the leaderboard.</p>
 
-        <div class="card" id="create-a-challenge">
+        <div class="card" data-search id="create-a-challenge">
             <h3>Create a challenge</h3>
             <div class="shots">
                 <img class="shot" src="help/challenges-community-start-a-challenge.jpg" alt="Community, Start a challenge" width="598" height="1300" loading="lazy">
@@ -149,9 +222,10 @@
                 <li>Pick a <span class="ui">Duration</span> of 3, 7, 14 or 30 days.</li>
                 <li>Tap <span class="ui">Create Challenge</span>.</li>
             </ol>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Create%20a%20challenge">Email support</a></p>
         </div>
 
-        <div class="card" id="join-and-track-a-challenge">
+        <div class="card" data-search id="join-and-track-a-challenge">
             <h3>Join and track a challenge</h3>
             <div class="shots">
                 <img class="shot" src="help/challenges-challenges-list.jpg" alt="Challenges list" width="598" height="1300" loading="lazy">
@@ -163,9 +237,10 @@
                 <li>Come back and tap <span class="ui">Sync My Steps</span> to update your progress on the <span class="ui">Leaderboard</span>.</li>
             </ol>
             <div class="note">Challenges are open to the whole Wockett community. You need to be signed in to iCloud.</div>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Join%20and%20track%20a%20challenge">Email support</a></p>
         </div>
 
-        <div class="card" id="share-a-challenge">
+        <div class="card" data-search id="share-a-challenge">
             <h3>Share a challenge</h3>
             <div class="shots">
                 <img class="shot" src="help/challenges-share-button.jpg" alt="Challenge screen, Share Challenge button" width="598" height="1300" loading="lazy">
@@ -178,15 +253,15 @@
                 <li>When a friend taps the link, the challenge opens in Wockett, ready to join. Don't have Wockett yet? The link shows a page with a button to get it.</li>
             </ol>
             <div class="note">Anyone can share a challenge, not just the person who made it. Distances and paces use your units, miles or kilometres.</div>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Share%20a%20challenge">Email support</a></p>
         </div>
     </section>
 
-    <!-- ============ ROUTES ============ -->
     <section id="routes">
         <h2>Making routes</h2>
         <p class="lead">Build your own route on the map, save a walk you just did, or let Wockett find one for you.</p>
 
-        <div class="card" id="build-a-route-on-the-map">
+        <div class="card" data-search id="build-a-route-on-the-map">
             <h3>Build a route on the map</h3>
             <div class="shots">
                 <img class="shot" src="help/routes-home-my-routes.jpg" alt="Home, My Routes" width="598" height="1300" loading="lazy">
@@ -199,9 +274,10 @@
                 <li>Choose <span class="ui">Walk</span>, <span class="ui">Run</span> or <span class="ui">Ride</span>, and turn on <span class="ui">Loop</span> to end where you started. <span class="ui">Undo</span> removes the last point.</li>
                 <li>Tap <span class="ui">Save Route</span>, give it a name, and tap <span class="ui">Save</span>.</li>
             </ol>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Build%20a%20route%20on%20the%20map">Email support</a></p>
         </div>
 
-        <div class="card" id="save-a-walk-as-a-route">
+        <div class="card" data-search id="save-a-walk-as-a-route">
             <h3>Save a walk as a route</h3>
             <div class="shots">
                 <img class="shot" src="help/routes-summary-save-as-custom-route.jpg" alt="summary, Save as Custom Route" width="598" height="1300" loading="lazy">
@@ -211,9 +287,10 @@
                 <li>After a walk, on the summary screen, tap <span class="ui">Save as Custom Route</span>.</li>
                 <li>Type a name and tap <span class="ui">Save</span>. It's now in My Routes.</li>
             </ol>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Save%20a%20walk%20as%20a%20route">Email support</a></p>
         </div>
 
-        <div class="card" id="walk-a-saved-route">
+        <div class="card" data-search id="walk-a-saved-route">
             <h3>Walk a saved route</h3>
             <div class="shots">
                 <img class="shot" src="help/routes-saved-route-detail.jpg" alt="saved route detail" width="598" height="1300" loading="lazy">
@@ -225,9 +302,10 @@
                 <li>Under the route's name you'll see its distance, time, climb and difficulty, with a line saying what made it easy or hard.</li>
                 <li>From the same screen you can view its history, open it in Apple Maps, or share it to the community. Sharing shows a map of exactly what will be posted before you tap Share.</li>
             </ol>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Walk%20a%20saved%20route">Email support</a></p>
         </div>
 
-        <div class="card" id="let-wockett-find-a-route">
+        <div class="card" data-search id="let-wockett-find-a-route">
             <h3>Let Wockett find a route</h3>
             <div class="shots">
                 <img class="shot" src="help/routes-routes-tab-find-routes.jpg" alt="Routes tab, Find Routes" width="598" height="1300" loading="lazy">
@@ -241,77 +319,86 @@
                 <li>Tap the bookmark on a route to keep it.</li>
             </ol>
             <div class="note">Want trails from another state? Tap <span class="ui">Trail regions and offline data</span> under the Trails list (or go to <span class="ui">Settings → About → Trail Regions</span>) and tap <span class="ui">Download</span>. A download keeps trail lines and details on your phone; the map, directions and weather still need a connection. Use <span class="ui">Filters</span> above the list for loops only, surface, length or trails marked no dogs.</div>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Let%20Wockett%20find%20a%20route">Email support</a></p>
         </div>
     </section>
 
     <section id="apple-watch">
         <h2>Using Wockett on Apple Watch</h2>
         <p class="lead">Starting in version 1.20, use your watch to follow and control the activity your paired iPhone records.</p>
-        <div class="card" id="start-or-control-an-activity">
-            <h3>Start or control an activity</h3>
+
+        <div class="card" data-search id="start-or-control-an-activity">
+            <h3>Start or control an activity <span class="since">New in 1.20</span></h3>
             <ol class="steps">
                 <li>To start from your wrist, open Wockett on your unlocked iPhone first. Open Wockett on your watch, then choose Walk, Run, Ride or Indoor.</li>
                 <li>While your activity is running, check elapsed time, distance and pace or speed. Use Pause or Resume from your watch. Indoor sessions show on your watch, but you pause and finish them on your iPhone.</li>
                 <li>To finish, press and hold Finish, then confirm on your watch. Your iPhone saves the activity.</li>
             </ol>
-            <p class="note">If the watch loses its connection to your iPhone, the controls become available again when the two reconnect.</p>
+            <div class="note">If the watch loses its connection to your iPhone, the controls become available again when the two reconnect.</div>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Start%20or%20control%20an%20activity">Email support</a></p>
         </div>
-        <div class="card" id="add-wockett-to-your-watch-face">
-            <h3>Add Wockett to your watch face</h3>
+
+        <div class="card" data-search id="add-wockett-to-your-watch-face">
+            <h3>Add Wockett to your watch face <span class="since">New in 1.20</span></h3>
             <p>Edit a compatible watch face and pick a Wockett complication for your daily steps, your pets’ steps or quick access to the Start screen. You can also add Wockett to the Smart Stack.</p>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Add%20Wockett%20to%20your%20watch%20face">Email support</a></p>
         </div>
     </section>
 
-    <!-- ============ TIPS ============ -->
     <section id="tips">
         <h2>Quick tips</h2>
         <div class="tips">
-            <div class="tip card" id="start-with-siri"><div class="icon">🗣️</div><h3>Start with Siri</h3><p>Say "Hey Siri, start a walk with Wockett", or ask "How many steps today in Wockett".</p></div>
-            <div class="tip card" id="control-center"><div class="icon">🎛️</div><h3>Control Center</h3><p>Add Start Walk to Control Center to start a walk in one tap.</p></div>
-            <div class="tip card" id="lock-screen-controls"><div class="icon">🔒</div><h3>Lock Screen controls</h3><p>Pause, resume or end your walk from the Lock Screen or Dynamic Island.</p></div>
-            <div class="tip card" id="auto-resume"><div class="icon">🚦</div><h3>Auto-resume</h3><p>Stopped at a crossing? Wockett pauses, then picks up again by itself when you move.</p></div>
-            <div class="tip card" id="voice-cues"><div class="icon">🔊</div><h3>Voice cues</h3><p>Turn on voice cues and water breaks under More during a walk.</p></div>
-            <div class="tip card" id="forgot-your-phone"><div class="icon">📝</div><h3>Forgot your phone?</h3><p>Log a past walk from Health → Activity History.</p></div>
-            <div class="tip card" id="home-screen-widget"><div class="icon">📱</div><h3>Home Screen widget</h3><p>Add the Wockett widget to see today's steps without opening the app.</p></div>
-            <div class="tip card" id="indoor-walks"><div class="icon">🏠</div><h3>Indoor walks</h3><p>Treadmill or bad weather? Choose Indoor on Home.</p></div>
+            <div class="tip card" data-search id="start-with-siri"><div class="icon">🗣️</div><h3>Start with Siri</h3><p>Say "Hey Siri, start a walk with Wockett", or ask "How many steps today in Wockett".</p></div>
+            <div class="tip card" data-search id="control-center"><div class="icon">🎛️</div><h3>Control Center</h3><p>Add Start Walk to Control Center to start a walk in one tap.</p></div>
+            <div class="tip card" data-search id="lock-screen-controls"><div class="icon">🔒</div><h3>Lock Screen controls</h3><p>Pause, resume or end your walk from the Lock Screen or Dynamic Island.</p></div>
+            <div class="tip card" data-search id="auto-resume"><div class="icon">🚦</div><h3>Auto-resume</h3><p>Stopped at a crossing? Wockett pauses, then picks up again by itself when you move.</p></div>
+            <div class="tip card" data-search id="voice-cues"><div class="icon">🔊</div><h3>Voice cues</h3><p>Turn on voice cues and water breaks under More during a walk.</p></div>
+            <div class="tip card" data-search id="forgot-your-phone"><div class="icon">📝</div><h3>Forgot your phone?</h3><p>Log a past walk from Health → Activity History.</p></div>
+            <div class="tip card" data-search id="home-screen-widget"><div class="icon">📱</div><h3>Home Screen widget</h3><p>Add the Wockett widget to see today's steps without opening the app.</p></div>
+            <div class="tip card" data-search id="indoor-walks"><div class="icon">🏠</div><h3>Indoor walks</h3><p>Treadmill or bad weather? Choose Indoor on Home.</p></div>
         </div>
     </section>
 
-    <!-- ============ FAQ ============ -->
     <section id="faq">
         <h2>FAQ &amp; troubleshooting</h2>
-        <details id="my-steps-show-0">
+        <details data-search id="my-steps-show-0">
             <summary>My steps show 0</summary>
             <p>Wockett reads steps from Apple Health. Check that Wockett has Health access in the Health app under Sharing. Still stuck? In <span class="ui">Settings → Tracking</span>, switch <span class="ui">Data source</span> to App Only and back to Apple Health.</p>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20My%20steps%20show%200">Email support</a></p>
         </details>
-        <details id="i-got-the-untracked-walk-notification-hours-later">
+        <details data-search id="i-got-the-untracked-walk-notification-hours-later">
             <summary>I got the "untracked walk" notification hours later</summary>
             <p>iOS only lets Wockett check in the background a few times a day, so this notice arrives after your walk, not during it. If Wockett is open, Home offers to start tracking straight away.</p>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20I%20got%20the%20%22untracked%20walk%22%20notification%20hours%20later">Email support</a></p>
         </details>
-        <details id="challenges-or-the-community-won-t-load">
+        <details data-search id="challenges-or-the-community-won-t-load">
             <summary>Challenges or the community won't load</summary>
             <p>Challenges, shared routes and the achievement feed need you to be signed in to iCloud in the iPhone Settings app.</p>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Challenges%20or%20the%20community%20won%27t%20load">Email support</a></p>
         </details>
-        <details id="will-my-walks-move-to-a-new-iphone">
+        <details data-search id="will-my-walks-move-to-a-new-iphone">
             <summary>Will my walks move to a new iPhone?</summary>
             <p>Yes. Your history syncs through your own private iCloud, so signing in with the same Apple Account brings it back.</p>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Will%20my%20walks%20move%20to%20a%20new%20iPhone%3F">Email support</a></p>
         </details>
-        <details id="routes-says-my-location-is-off">
+        <details data-search id="routes-says-my-location-is-off">
             <summary>Routes says my location is off</summary>
             <p>Wockett plans routes from where you are, so with Location off it tells you before you search. Tap <span class="ui">Choose a starting place</span> and search for an address, park or station: Find Routes and Trails then work from there. Or tap <span class="ui">Plan on the map</span> to draw a route yourself, or turn Location back on in the iPhone Settings app. If you start a route that begins far from you, Wockett asks first.</p>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Routes%20says%20my%20location%20is%20off">Email support</a></p>
         </details>
-        <details id="i-pressed-finish-by-accident">
+        <details data-search id="i-pressed-finish-by-accident">
             <summary>I pressed Finish by accident</summary>
             <p>Finishing needs a one-second hold, then a confirmation. Tap <span class="ui">Keep walking</span> and nothing is lost.</p>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20I%20pressed%20Finish%20by%20accident">Email support</a></p>
         </details>
-        <details id="where-is-wockett-available">
+        <details data-search id="where-is-wockett-available">
             <summary>Where is Wockett available?</summary>
             <p>Wockett is free on the App Store for iPhone and iPad. If you can't find it, it may not be offered in your country's App Store yet: email <a href="mailto:support@wockett.app">support@wockett.app</a> and tell us where you are.</p>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Where%20is%20Wockett%20available%3F">Email support</a></p>
         </details>
         <p class="more">Still need help? Email <a href="mailto:support@wockett.app">support@wockett.app</a>.</p>
     </section>
 
-    <!-- ============ WHAT'S NEW ============ -->
     <section id="new">
         <h2>What's new</h2>
         <div class="card release" id="version-1-20">
@@ -401,16 +488,61 @@
     </div>
 </footer>
 <script>
-    // A link to a question (help.html#<id>) opens its answer, which would
-    // otherwise stay folded. It reads only the address's #part and sends nothing.
-    function openLinkedAnswer() {
-        var id = decodeURIComponent(location.hash.slice(1));
-        var item = id && document.getElementById(id);
-        if (item && item.tagName === "DETAILS") item.open = true;
-    }
-    openLinkedAnswer();
-    window.addEventListener("hashchange", openLinkedAnswer);
-</script>
+(function () {
+    var search = document.getElementById("help-search");
+    var field = document.getElementById("help-search-field");
+    var status = document.getElementById("help-search-status");
+    var empty = document.getElementById("help-search-empty");
+    var items = Array.prototype.slice.call(document.querySelectorAll("[data-search]"));
+    var sections = Array.prototype.slice.call(document.querySelectorAll("main section"));
+    var openedBySearch = [];
 
+    function fold(text) {
+        return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+            .replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"');
+    }
+    items.forEach(function (item) {
+        var copy = item.cloneNode(true);
+        Array.prototype.forEach.call(copy.querySelectorAll(".still-stuck, .since"), function (n) { n.remove(); });
+        item.searchText = fold(copy.textContent).replace(/\s+/g, " ");
+    });
+
+    function filter() {
+        var words = fold(field.value).split(/\s+/).filter(Boolean);
+        openedBySearch.forEach(function (d) { d.open = false; });
+        openedBySearch = [];
+        var shown = 0;
+        items.forEach(function (item) {
+            var match = words.every(function (w) { return item.searchText.indexOf(w) !== -1; });
+            item.hidden = words.length > 0 && !match;
+            if (words.length && match) {
+                shown += 1;
+                if (item.tagName === "DETAILS" && !item.open) { item.open = true; openedBySearch.push(item); }
+            }
+        });
+        sections.forEach(function (sec) {
+            sec.hidden = words.length > 0 && !sec.querySelector("[data-search]:not([hidden])");
+        });
+        status.textContent = words.length ? (shown === 1 ? "1 result" : shown + " results") : "";
+        empty.hidden = !(words.length && shown === 0);
+    }
+
+    function clear() { field.value = ""; filter(); }
+
+    function openLinked() {
+        var id = decodeURIComponent(location.hash.slice(1));
+        var target = id && document.getElementById(id);
+        if (!target) return;
+        if (target.closest("[hidden]")) clear();
+        if (target.tagName === "DETAILS") target.open = true;
+    }
+
+    search.hidden = false;
+    field.addEventListener("input", filter);
+    field.addEventListener("keydown", function (e) { if (e.key === "Escape") clear(); });
+    openLinked();
+    window.addEventListener("hashchange", openLinked);
+})();
+</script>
 </body>
 </html>

@@ -293,6 +293,10 @@ way unless there's a strong reason; adding the first one is a real decision.
   collections) and `Design/WockettMark.swift`, and keeps its own `WS` list. The share card
   (`ActivitySummaryCard`) keeps fixed point sizes on purpose: it is drawn into
   a fixed-size image. New screens build from these pieces from the start.
+- **The website's help page is generated.** Edit `Help/HelpGuide.json` (copy, ids,
+  screenshots, What's new), run `python3 scripts/help_page.py`, and commit both;
+  never hand-edit `docs/help.html`. `--check` fails if they disagree, and runs in
+  the `Staff dashboard tests` job (`guards.yml`). Never rename an id: links point at them.
 - **The changelog entry ships with the change**, in the same commit, explaining
   *why* — not just what. Since 2026-09-27 it goes in its own file in
   `changelog.d/`, not in `CHANGELOG.md`. `changelog.d/README.md` has the format.

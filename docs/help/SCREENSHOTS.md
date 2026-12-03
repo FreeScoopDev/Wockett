@@ -1,6 +1,6 @@
 # Help page screenshots (Wockett)
 
-`docs/help.html` has 28 screenshot slots. Each is a `<div class="shot" data-shot="ID" data-alt="…">` placeholder. This file lists them so a session on a Mac can take them in one pass. It is excluded from the website (`docs/_config.yml`).
+Every screenshot on the help page is listed in `Help/HelpGuide.json`, the file `scripts/help_page.py` makes `docs/help.html` from: each article's `shots` gives the file in `docs/help/`, its alt text and its size. This file lists them so a session on a Mac can retake them in one pass. It is excluded from the website (`docs/_config.yml`).
 
 ## How to take them
 
@@ -10,8 +10,8 @@
 - **Status bar:** `xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3`
 - **Capture:** `xcrun simctl io booted screenshot raw-ID.png`
 - **Shrink** (keeps the page light): `sips -Z 1300 -s format jpeg -s formatOptions 80 raw-ID.png --out docs/help/ID.jpg`
-- **Place it:** replace the slot `<div class="shot" data-shot="ID" data-alt="ALT">…</div>` with `<img class="shot" src="help/ID.jpg" alt="ALT" loading="lazy">`, using the slot's own `data-alt` text as `alt`.
-- **Done when** `grep -c 'data-shot=' docs/help.html` prints 0 and every image loads. Check the page at phone width before opening the pull request.
+- **Place it:** overwrite `docs/help/ID.jpg`. A new screenshot goes in the article's `shots` in `Help/HelpGuide.json` as `{"file": "ID.jpg", "alt": "…", "width": 598, "height": 1300}`. Never edit `docs/help.html` by hand.
+- **Done when** `python3 scripts/help_page.py` runs clean (it fails if a file is missing or its size differs from the JSON's), `python3 scripts/help_page.py --check` passes, and every image loads. Check the page at phone width before opening the pull request.
 - Show no real names, phone numbers or addresses: demo data only.
 
 ## The list
