@@ -154,8 +154,8 @@ reason for leaving GitHub Actions (10x billing on a private repo) is gone.
 | Job | What it does |
 | --- | --- |
 | `What changed` | Linux. Classifies the PR's changed paths with `.github/scripts/classify_changes.sh`. |
-| `Unit tests (iOS)` | macOS. `WockettTests` (`--unit-only`). **Required.** **Skipped** when every changed path is one the app build cannot see (docs, changelog entries, `prompts/`, `audits/`, `tools/`, the pack-build scripts, the guards workflow, lint config). A job skipped by `if:` reports Success and still satisfies a required check; a path filter on the trigger would leave the check "Expected" and block the merge. Anything unrecognised, and an empty diff, runs it. |
-| `UI smoke tests (iOS)` | macOS. `WockettUITests` (`--ui-only`), one pre-booted simulator, no parallel clones. **Advisory**, see below. Same skip rule. |
+| `Unit tests (iOS)` | macOS. `WockettTests` (`--unit-only`), one pre-booted simulator, no parallel clones (since 2026-12-03: on Xcode 27.2 a clone's test runner often "hung before establishing connection"). **Required.** No retries. **Skipped** when every changed path is one the app build cannot see (docs, changelog entries, `prompts/`, `audits/`, `tools/`, the pack-build scripts, the guards workflow, lint config). A job skipped by `if:` reports Success and still satisfies a required check; a path filter on the trigger would leave the check "Expected" and block the merge. Anything unrecognised, and an empty diff, runs it. |
+| `UI smoke tests (iOS)` | macOS. `WockettUITests` (`--ui-only`), one pre-booted simulator, no parallel clones. A failing test is retried once (`-retry-tests-on-failure -test-iterations 2`, since 2026-12-03) and fails the job only if it fails twice. **Advisory**, see below. Same skip rule. |
 | `Trail pack builder tests` | Linux. `python3 -m unittest discover -s tools/tests`, only when `tools/` changed. |
 
 **When the macOS jobs run (policy since 2026-10-25).** The two macOS jobs run
