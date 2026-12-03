@@ -97,7 +97,11 @@ struct DevSeedStore {
 
     // MARK: - Screenshot Demo
 
-    private static let demoTag        = "[DEMO]"
+    /// Older seeds tagged their sessions with this note; cleared for them only.
+    private static let legacyDemoTag  = "[DEMO]"
+    /// Seeded sessions carry ids with this prefix instead of a note, so no
+    /// "[DEMO]" shows on Home's Recent activity or History in screenshots.
+    private static let demoIDPrefix   = "DE30DE30-0000-4000-8000-"
     private static let demoPetNames   = ["Nala", "Beef"]
     private static let demoRouteNames = ["Central Park Loop", "Waterfront Out & Back",
                                          "Morning 5K", "Neighborhood Stroll"]
@@ -119,7 +123,7 @@ struct DevSeedStore {
     ]
 
     /// Seeds realistic, screenshot-ready app data.
-    /// Tag: notes = "[DEMO]" on every session; pets and routes tracked by name.
+    /// Tag: every session's id starts with `demoIDPrefix`; pets and routes tracked by name.
     ///
     /// Screenshot day:
     ///   1. Simulator: xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
@@ -235,11 +239,11 @@ struct DevSeedStore {
             }
 
             sessions.append(WalkSession(
-                id: UUID(), routeName: routeName, date: date,
+                id: demoSessionID(idx), routeName: routeName, date: date,
                 elapsedTime: elapsed, totalDistance: p.d,
                 waypoints: waypoints, lapCount: 1, isLoop: false,
                 activePetIds: petIds, activityType: p.type,
-                notes: demoTag, petDistances: petDists, steps: steps
+                petDistances: petDists, steps: steps
             ))
         }
 
@@ -249,7 +253,8 @@ struct DevSeedStore {
     static func clearScreenshotDemo(history: WalkHistoryStore, pets petStore: PetStore, routes: CustomRouteStore) {
         let sessionIndices = IndexSet(
             history.sessions.enumerated()
-                .filter { $0.element.notes == demoTag }
+                .filter { $0.element.notes == legacyDemoTag
+                    || $0.element.id.uuidString.hasPrefix(demoIDPrefix) }
                 .map(\.offset)
         )
         if !sessionIndices.isEmpty { history.delete(at: sessionIndices) }
@@ -269,6 +274,10 @@ struct DevSeedStore {
     }
 
     // MARK: - Helpers
+
+    private static func demoSessionID(_ index: Int) -> UUID {
+        UUID(uuidString: demoIDPrefix + String(format: "%012d", index)) ?? UUID()
+    }
 
     private static func session(name: String, date: Date, distance: Double) -> WalkSession {
         WalkSession(
