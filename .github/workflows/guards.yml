@@ -56,7 +56,9 @@ jobs:
     # removal, the activity counts. Also the challenge link page's rules
     # (docs/c/link.js). Node's own test runner, no packages.
     # And that docs/help.html is the page scripts/help_page.py makes from
-    # Help/HelpGuide.json (Python's standard library, preinstalled on the runner).
+    # Help/HelpGuide.json (Python's standard library, preinstalled on the runner),
+    # and docs/whats-new.html the page scripts/whats_new.py makes from
+    # docs/_data/releases.json.
     steps:
       - name: Check out repo
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -67,6 +69,7 @@ jobs:
       - name: node --test
         run: node --test tests/staff/*.test.mjs tests/c/*.test.mjs
       - run: python3 scripts/help_page.py --check  # docs/help.html must match Help/HelpGuide.json
+      - run: python3 scripts/whats_new.py --check  # docs/whats-new.html must match docs/_data/releases.json; site anchor links resolve
 
   swiftlint:
     name: SwiftLint

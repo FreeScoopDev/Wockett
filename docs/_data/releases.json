@@ -1,0 +1,160 @@
+{
+  "_how_to_add_a_release": [
+    "This file makes docs/whats-new.html. Never edit that page; edit this file, then run: python3 scripts/whats_new.py",
+    "To add a release, put a new object at the TOP of releases (newest first), once the version is live on the App Store:",
+    "  version: as on the App Store, e.g. \"1.21\". It becomes the anchor #v1-21, which other pages link to, so never change it later.",
+    "  date: the day it went live, YYYY-MM-DD (currentVersionReleaseDate from https://itunes.apple.com/lookup?id=6794364736).",
+    "  headline: a few words a walker would care about, sentence case, no full stop.",
+    "  items: 2 to 6 short bullets for walkers, not developers: what they can now do or what works better. British spelling.",
+    "Markup: __bold__ for a feature name, [text](help.html#id) for a help answer. Do not headline the Apple Watch app.",
+    "Never list a version that is not live. If the help page marks an article \"New in\" a version (Help/HelpGuide.json since), that version must be here too.",
+    "Seeded 2026-12-03: 1.20's date is from Apple's lookup; older dates are the CHANGELOG.md release dates and may be a day before the App Store day.",
+    "1.8.1 was the first App Store release (1.0 to 1.8 were test builds). 1.11 never reached the App Store; its changes are under 1.12.",
+    "python3 scripts/whats_new.py --check runs in CI (guards.yml) and fails if this file and the page disagree."
+  ],
+  "releases": [
+    {
+      "version": "1.20",
+      "date": "2026-11-25",
+      "headline": "Small improvements and fixes",
+      "items": [
+        "Adds an Apple Watch app that shows the activity your iPhone is recording.",
+        "Small improvements and fixes under the hood."
+      ]
+    },
+    {
+      "version": "1.19",
+      "date": "2026-11-12",
+      "headline": "Plan a route from anywhere",
+      "items": [
+        "With Location off, __choose a starting place__ and Routes and Trails plan from there.",
+        "Start is always on screen, in a bar under the route list and at the foot of a saved route.",
+        "A saved route says why it's rated easy or hard, and short flat routes no longer read Hard.",
+        "Trails has one Filters button, and Trail Regions says what a download keeps offline.",
+        "Readiness and Walking health only give a verdict when there's enough recent data."
+      ]
+    },
+    {
+      "version": "1.18",
+      "date": "2026-10-30",
+      "headline": "A simpler Home and searchable history",
+      "items": [
+        "Home opens on __Start an activity__, with your three newest activities under it.",
+        "Search and filter Activity History, and find Edit details, Repeat and Share in each row's More menu.",
+        "A pet's page shows its own share of each outing, and pet steps are labelled as estimates.",
+        "Rides no longer count as steps in your streak, calendar, Insights or records.",
+        "Text reads in full at the largest text sizes, and an activity whose save fails is no longer lost."
+      ]
+    },
+    {
+      "version": "1.17",
+      "date": "2026-10-16",
+      "headline": "Hikes, splits and how far you climbed",
+      "items": [
+        "__Hikes__: start a walk from the Trails list and it's recorded as a hike.",
+        "Current pace beside your average, and splits per mile or kilometre on every outdoor walk and run.",
+        "Climb: how far up and down you went on outdoor walks, runs and rides.",
+        "Trail facts on a trail's details, and after a trail walk you can help the next walker with a few one-tap answers.",
+        "Save Image on the walk card's share sheet puts it straight into Photos."
+      ]
+    },
+    {
+      "version": "1.16",
+      "date": "2026-10-13",
+      "headline": "Share a challenge with a link",
+      "items": [
+        "__Share a challenge__ with a link that opens it in Wockett, ready to join.",
+        "Nominate a trail, and see the team's picks under \"Featured near you\" in the Trails list.",
+        "Delete your own shared routes, posts and challenge entries, and see who you've blocked in Settings → Community.",
+        "Every activity ends on the same summary, with personal records kept per activity."
+      ]
+    },
+    {
+      "version": "1.15",
+      "date": "2026-10-09",
+      "headline": "Insights and more trail regions",
+      "items": [
+        "New __Health → Insights__: weekly and monthly trends, including each pet's totals.",
+        "Cleaner trails list, and long trails can be walked out and back with a \"Turn around here\" cue.",
+        "Download trails for more states from Settings → About → Trail Regions.",
+        "Community likes and Wocketts count for everyone; Report and Block work better.",
+        "Rate Wockett from Settings → Support, and a new animated launch screen."
+      ]
+    },
+    {
+      "version": "1.14",
+      "date": "2026-10-08",
+      "headline": "A new Home, and no more accidental finishes",
+      "items": [
+        "A redesigned Home with a Today card: choose your activity, then tap Start.",
+        "Get walking or cycling directions to a trail without leaving the app.",
+        "Hold to finish, then confirm, so a walk never ends by accident.",
+        "Pets get credit for the whole walk, however it ends.",
+        "Siri, Control Center and the widget work more reliably."
+      ]
+    },
+    {
+      "version": "1.13",
+      "date": "2026-09-26",
+      "headline": "Walk the trails, and a new Community tab",
+      "items": [
+        "Routes → Trails lists named trails within 10 miles, nearest first, and works with no signal.",
+        "Start a walk, run or ride on a trail once you're within 150 m of it, and follow the trail's own line.",
+        "Wander more than 50 m off the trail and Wockett tells you, with a banner and a buzz.",
+        "The Community tab is now a dashboard: your streak, badges, challenge rank, next badge, your pets' week of walks, top routes and trails nearby.",
+        "The walk screen opens as a glance, with distance, time and pace in large type.",
+        "Walks saved to Apple Health now include their map."
+      ]
+    },
+    {
+      "version": "1.12",
+      "date": "2026-09-23",
+      "headline": "Trails built in, and reminders that work",
+      "items": [
+        "Wockett now comes with North Carolina's named trails, and Settings → Trail Regions lists packs for other areas.",
+        "Walk reminders are now notifications instead of Calendar events, and deleting an old calendar reminder from Settings works.",
+        "Notifications during a walk, such as water breaks and auto-pause, can break through a Focus mode.",
+        "Forgot to press Start? Turn on the untracked walk nudge and Wockett can spot the walk later and save it to your history.",
+        "The weather on Routes is a compact row that opens to the hourly forecast."
+      ]
+    },
+    {
+      "version": "1.10",
+      "date": "2026-09-01",
+      "headline": "A fresh look and a new tab bar",
+      "items": [
+        "A new tab bar: Health, Routes, Home, Community and Settings, so everything is one tap away.",
+        "Home has tiles for Walk, Run, Ride and Indoor, and one to find a route.",
+        "Community gathers your streaks and badges, the achievement feed, challenges and shared routes; Health holds recovery, your calendar and activity history.",
+        "A new look across the app, with colours that follow your activity and better contrast in light and dark mode.",
+        "Text scales with your preferred text size, and icon-only buttons have VoiceOver labels."
+      ]
+    },
+    {
+      "version": "1.9",
+      "date": "2026-08-31",
+      "headline": "Running joins walking and riding",
+      "items": [
+        "Running is now an activity alongside walking, cycling and indoor walks, and rides show speed instead of pace.",
+        "One screen for every activity, which you can shrink to a mini tile that stays in view across the app.",
+        "Pause, resume or end from the Lock Screen and Dynamic Island without opening the app.",
+        "If the app closes mid-activity, pick up where you left off.",
+        "Auto-pause and a \"Still walking?\" check stop a forgotten session running on.",
+        "A new share card in Silhouette or Map style, and each saved route keeps a list of the times you've walked it."
+      ]
+    },
+    {
+      "version": "1.8.1",
+      "date": "2026-08-26",
+      "headline": "Wockett arrives on the App Store",
+      "items": [
+        "Track walks, runs, bike rides and indoor walks with live stats, and save them to Apple Health.",
+        "A daily step goal with a progress ring, streaks, personal records and badges to collect.",
+        "Find nearby routes with distance, elevation, difficulty and the weather, or build your own and follow the directions.",
+        "Walk with your pets: each gets a profile, a daily goal and credit for the walks they come on.",
+        "Share routes and join challenges with other walkers, with report and block controls.",
+        "A Home Screen widget, a Lock Screen Live Activity during walks, a Control Center shortcut and walk reminders."
+      ]
+    }
+  ]
+}

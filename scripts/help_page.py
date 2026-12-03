@@ -15,8 +15,9 @@ The JSON:
   supportEmail                        where every "Still stuck?" link goes
   page        title, lede, description
   sections[]  id, toc (the chip text), title, optional lead, and one of:
-    articles[]  id, title, optional since ("1.20": shows "New in 1.20"; it must
-                be a version listed under What's new), sub, shots[] (file in
+    articles[]  id, title, optional since ("1.20": shows "New in 1.20", a link
+                to whats-new.html#v1-20; it must be a version listed under What's
+                new here and in docs/_data/releases.json), sub, shots[] (file in
                 docs/help/, alt, width, height), steps[], paragraphs[], note
     tips[]      id, icon, title, text
     faqs[]      id, question, answer; plus "more", the line under them
@@ -42,6 +43,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "Help/HelpGuide.json"
 PAGE = ROOT / "docs/help.html"
 SHOTS = ROOT / "docs/help"
+RELEASES = ROOT / "docs/_data/releases.json"  # the What's new page's data (scripts/whats_new.py)
 SITE = "https://wockett.app"
 APP_STORE = "https://apps.apple.com/app/id6794364736"
 ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -114,6 +116,15 @@ def jpeg_size(path):
     return None
 
 
+def site_versions():
+    """Versions on the What's new page, which the "New in" markers link to."""
+    return {r.get("version") for r in json.loads(RELEASES.read_text(encoding="utf-8")).get("releases", [])}
+
+
+def since_anchor(version):
+    return "whats-new.html#v" + version.replace(".", "-")
+
+
 def validate(guide):
     for key in ("supportEmail", "page", "sections"):
         if key not in guide:
@@ -148,6 +159,8 @@ def validate(guide):
             since = art.get("since")
             if since is not None and (not VERSION.match(since) or since not in versions):
                 problem(where, f"since {since!r} is not a version listed under What's new")
+            elif since is not None and since not in site_versions():
+                problem(where, f"since {since!r} is not in docs/_data/releases.json, so its link would go nowhere")
             for shot in art.get("shots", []):
                 f = SHOTS / shot.get("file", "")
                 if not shot.get("alt"):
@@ -171,7 +184,8 @@ def still_stuck(email, title):
 
 def article(art, email, ids, out):
     where = art["id"]
-    since = f' <span class="since">New in {attr(art["since"])}</span>' if art.get("since") else ""
+    since = (f' <a class="since" href="{since_anchor(art["since"])}">New in {attr(art["since"])}</a>'
+             if art.get("since") else "")
     out.append(f'        <div class="card" id="{art["id"]}">')
     out.append(f'            <h3>{inline(art["title"], where, ids)}{since}</h3>')
     if art.get("sub"):
@@ -229,6 +243,7 @@ def section(sec, email, ids, out):
                 out.append(f"                <li>{inline(item, r['id'], ids)}</li>")
             out.append("            </ul>")
             out.append("        </div>")
+        out.append('        <p class="more">Every version since the first: <a href="whats-new.html">What’s new</a></p>')
     out.append("    </section>")
 
 
@@ -350,7 +365,7 @@ def render(guide, ids):
         '        <a class="wordmark" href="./"><img src="assets/icon-256.png" alt="" width="34" height="34">Wockett</a>',
         '        <nav aria-label="Main navigation">',
         '            <a href="help.html">Help</a>',
-        f'            <a href="mailto:{email}">Support</a>',
+        '            <a href="support.html">Support</a>',
         f'            <a href="{APP_STORE}">Download</a>',
         "        </nav>",
         "    </div>",
@@ -383,7 +398,11 @@ def render(guide, ids):
         '        <nav aria-label="Footer navigation">',
         '            <a href="help.html">Help</a>',
         '            <span aria-hidden="true">·</span>',
-        f'            <a href="mailto:{email}">Support</a>',
+        '            <a href="support.html">Support</a>',
+        '            <span aria-hidden="true">·</span>',
+        '            <a href="whats-new.html">What’s new</a>',
+        '            <span aria-hidden="true">·</span>',
+        '            <a href="press.html">Press</a>',
         '            <span aria-hidden="true">·</span>',
         '            <a href="privacy-policy.html">Privacy</a>',
         '            <span aria-hidden="true">·</span>',
