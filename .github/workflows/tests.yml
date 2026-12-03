@@ -89,7 +89,9 @@ jobs:
       needs.changes.outputs.app == 'true' &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: xcode-27
-    timeout-minutes: 45
+    # 60, not 45: one simulator instead of parallel clones (below) runs the
+    # suite more slowly, and the clone runs already took 12-25 min.
+    timeout-minutes: 60
     steps:
       - name: Check out repo
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -116,9 +118,25 @@ jobs:
       # bin/test.sh keeps its log and result bundle under TEST_OUTPUT_DIR
       # when a run fails, where the upload step looks (Apple's mktemp -t
       # ignores TMPDIR, so that was not enough).
+      #
+      # One pre-booted simulator, no parallel clones, as in the UI job. On
+      # Xcode 27.2 three of the first five push runs failed with "The test
+      # runner hung before establishing connection" (6b2df27, d50743b,
+      # eb7fb46, 2026-12-01..03): a simulator clone never came up, so no test
+      # ran on it (528 of 1518 "failed" in 0 s on eb7fb46). Never seen on
+      # Xcode 26. Swift Testing still runs tests in parallel inside the one
+      # simulator. No retries here: this is the required check, and a retry
+      # would hide a test that fails half the time.
+      - name: Boot the simulator
+        run: |
+          UDID=$(bash toolkit/bin/ci_pick_simulator.sh)
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+
       - name: Run the unit tests (WockettTests)
         env:
           TEST_OUTPUT_DIR: ${{ runner.temp }}/wockett-tests
+          TEST_XCODEBUILD_ARGS: -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1
         run: bash toolkit/bin/test.sh "$GITHUB_WORKSPACE" --unit-only
 
       - name: Upload the log and result bundle on failure
@@ -143,7 +161,9 @@ jobs:
       needs.changes.outputs.app == 'true' &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: xcode-27
-    timeout-minutes: 75
+    # 90, not 75: on Xcode 27.2 a run takes 67-72 min (about 50 on Xcode 26),
+    # and a retried test adds to that.
+    timeout-minutes: 90
     steps:
       - name: Check out repo
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -174,11 +194,18 @@ jobs:
       # skips itself on it: it drives Notification Centre through
       # springboard, which this runner does unreliably (6 of 15 UI jobs
       # failed it, 2026-10-12/13). Local runs don't set it, so it runs there.
+      #
+      # -retry-tests-on-failure -test-iterations 2: a failing test runs once
+      # more, and the job fails only if it fails twice. Every UI run on Xcode
+      # 27.2 after #332 had exactly 1 of 57 fail, a different test each time
+      # (UI query timeouts, a 5 s waiter, keyboard focus), with no app code
+      # changed since the last green run. A test that fails both times still
+      # fails the job.
       - name: Run the UI smoke tests (WockettUITests)
         env:
           TEST_OUTPUT_DIR: ${{ runner.temp }}/wockett-tests
           TEST_RUNNER_WOCKETT_CI: "1"
-          TEST_XCODEBUILD_ARGS: -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1
+          TEST_XCODEBUILD_ARGS: -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 -retry-tests-on-failure -test-iterations 2
         run: bash toolkit/bin/test.sh "$GITHUB_WORKSPACE" --ui-only
 
       - name: Upload the log and result bundle on failure
