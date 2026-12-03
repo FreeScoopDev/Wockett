@@ -135,7 +135,23 @@
 .activity-section p { margin-top: .7rem; max-width: 53ch; }
 .home-paper .button { color: var(--ink); background: var(--ground); }
 .home-paper .button:hover { background: #365747; }
-.home-footer { text-align: left; padding: 1.6rem 0; }
+.wockett-home .site-footer { text-align: left; padding: 1.6rem 0; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
+.site-footer .footer-inner { flex-direction: column; align-items: flex-start; gap: .45rem; }
+.wockett-home .site-footer nav { align-items: center; gap: .3rem .55rem; }
+.site-footer p + p { margin-top: 0; }
+
+/* Inner pages (help, privacy, terms): the home header and type, on the ground, at reading width. */
+.page { padding-block: clamp(2rem, 5vw, 3.5rem) clamp(2.5rem, 6vw, 4.5rem); }
+.page > * { max-width: 48rem; }
+.page [id] { scroll-margin-top: 1.25rem; }
+.page h1 {
+    margin-bottom: .55rem;
+    font-size: clamp(2.4rem, 5.4vw, 3.9rem);
+    letter-spacing: -.055em;
+    line-height: 1.04;
+}
+.page-lede { color: var(--ink-soft); font-size: clamp(1.03rem, 2vw, 1.2rem); }
+.wockett-home nav.toc { gap: .5rem; margin-top: 1.5rem; }
 
 @media (max-width: 46rem) {
     .walk-options { grid-template-columns: 1fr; }
@@ -148,4 +164,5 @@
     .home-shell { width: calc(100% - 2rem); }
     .wockett-home nav { gap: .4rem .85rem; }
     .site-header nav a { font-size: .875rem; }
+    .doc th, .doc td { padding: .5rem; }
 }
