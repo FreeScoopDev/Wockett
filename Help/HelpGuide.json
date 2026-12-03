@@ -1,0 +1,417 @@
+{
+  "_about": "The Wockett help guide. scripts/help_page.py renders docs/help.html from this file; edit this, never the page. Markup: **UI label**, __bold__, [text](https:|mailto:|#id).",
+  "supportEmail": "support@wockett.app",
+  "page": {
+    "title": "Wockett Help",
+    "lede": "Tips & tricks for getting the most out of every walk.",
+    "description": "How to use Wockett: your first walk, walking your dog, challenges, making routes, quick tips and answers to common questions."
+  },
+  "sections": [
+    {
+      "id": "start",
+      "toc": "Getting started",
+      "title": "Getting started",
+      "lead": "Wockett has five tabs: Health, Routes, Home, Community and Settings. Home is where every walk starts.",
+      "articles": [
+        {
+          "id": "your-first-walk",
+          "title": "Your first walk",
+          "sub": "Pick an activity, start it, and finish when you're done.",
+          "shots": [
+            {"file": "start-home-start-an-activity.jpg", "alt": "Home, Start an activity", "width": 598, "height": 1300},
+            {"file": "start-walk-in-progress.jpg", "alt": "walk in progress", "width": 598, "height": 1300},
+            {"file": "start-finish-your-walk.jpg", "alt": "Finish your walk?", "width": 598, "height": 1300},
+            {"file": "start-walk-complete.jpg", "alt": "Walk complete!", "width": 598, "height": 1300}
+          ],
+          "steps": [
+            "On **Home**, under **Start an activity**, choose **Walk**, **Run**, **Ride** or **Indoor**.",
+            "Tap **Start Walk** (or Run / Ride). The walk screen opens and tracking begins.",
+            "Need a break? Tap **Pause**, then **Resume** when you're moving again.",
+            "To finish, press and hold **Hold to finish** for one second.",
+            "Choose **Finish and save**. (Or **Keep walking** if you held it by mistake.)",
+            "Your summary shows distance, splits, records and your crew's progress. Tap **Done**."
+          ],
+          "note": "The first time, Wockett asks for Apple Health (for your steps) and Location (for the map). Notifications start quiet; turn on full alerts any time in **Settings → Notifications → Turn On Alerts**."
+        }
+      ]
+    },
+    {
+      "id": "pets",
+      "toc": "Walking your dog",
+      "title": "Walking your dog",
+      "lead": "Add your pets once, and they earn credit for every walk they join.",
+      "articles": [
+        {
+          "id": "add-a-pet",
+          "title": "Add a pet",
+          "shots": [
+            {"file": "pets-home-crew-add-your-dog.jpg", "alt": "Home, Crew Add your dog", "width": 598, "height": 1300},
+            {"file": "pets-add-a-pet-form.jpg", "alt": "Add a Pet form", "width": 598, "height": 1300},
+            {"file": "pets-my-pets-list.jpg", "alt": "My Pets list", "width": 598, "height": 1300}
+          ],
+          "steps": [
+            "On **Home**, tap **Add your dog** in the Crew section (or **Manage** if you already have pets).",
+            "Tap **Add a Pet**.",
+            "Enter a **Name** and choose a **Type**: Dog, Cat, Rabbit, Bird or Other.",
+            "Optionally add a breed, an emoji and a colour. Set a **Daily step goal**, or tap the suggestion for their breed.",
+            "Tap **Save**."
+          ],
+          "note": "Walking someone else's dog? Turn on **This pet has an owner to notify** and add the owner's name and phone. Like the rest of the pet's profile, it's kept on your devices and in your private iCloud, and never sent to us."
+        },
+        {
+          "id": "choose-who-comes-along",
+          "title": "Choose who comes along",
+          "shots": [
+            {"file": "pets-my-pets-toggles.jpg", "alt": "My Pets toggles", "width": 598, "height": 1300},
+            {"file": "pets-walk-more-panel-crew-on.jpg", "alt": "walk More panel, Crew on this walk", "width": 598, "height": 1300}
+          ],
+          "steps": [
+            "In **My Pets**, switch on each pet that usually walks with you.",
+            "During a walk, open **More** and tap a pet under **Crew on this walk** to add or remove them.",
+            "A pet added mid-walk gets credit from the moment they join.",
+            "To text the owner, tap **Send the owner an update** during the walk."
+          ]
+        },
+        {
+          "id": "see-your-pet-s-progress",
+          "title": "See your pet's progress",
+          "shots": [
+            {"file": "pets-home-crew-rings.jpg", "alt": "Home crew rings", "width": 598, "height": 1300},
+            {"file": "pets-pet-detail-last-7-days.jpg", "alt": "pet detail, Last 7 days", "width": 598, "height": 1300}
+          ],
+          "steps": [
+            "Each walking pet has a ring on **Home**. Tap it for their last 7 days.",
+            "Your walk summary shows **Your crew's progress today**.",
+            "**Health → Insights** shows each pet's weekly and monthly totals."
+          ],
+          "note": "Pet steps are worked out from the distance they walked with you, not from Apple Health."
+        }
+      ]
+    },
+    {
+      "id": "challenges",
+      "toc": "Challenges",
+      "title": "Challenges",
+      "lead": "Set a goal, pick a deadline, and see who gets there first on the leaderboard.",
+      "articles": [
+        {
+          "id": "create-a-challenge",
+          "title": "Create a challenge",
+          "shots": [
+            {"file": "challenges-community-start-a-challenge.jpg", "alt": "Community, Start a challenge", "width": 598, "height": 1300},
+            {"file": "challenges-new-challenge-form.jpg", "alt": "New Challenge form", "width": 598, "height": 1300},
+            {"file": "challenges-goal-options.jpg", "alt": "goal options", "width": 598, "height": 1300}
+          ],
+          "steps": [
+            "Open the **Community** tab and tap **Start a challenge**.",
+            "Give it a **Challenge name** and pick an **Icon**.",
+            "Choose a **Goal type**: **Steps**, **Distance** or **Pace**.",
+            "For Distance or Pace, choose the **Activity**: Any, Walk, Run or Ride.",
+            "Set the goal: a step count, a distance, or a target pace and how many sessions it takes.",
+            "Pick a **Duration** of 3, 7, 14 or 30 days.",
+            "Tap **Create Challenge**."
+          ]
+        },
+        {
+          "id": "join-and-track-a-challenge",
+          "title": "Join and track a challenge",
+          "shots": [
+            {"file": "challenges-challenges-list.jpg", "alt": "Challenges list", "width": 598, "height": 1300},
+            {"file": "challenges-challenge-detail-with-leaderboard.jpg", "alt": "challenge detail with Leaderboard", "width": 598, "height": 1300}
+          ],
+          "steps": [
+            "In **Community**, open **Challenges** and tap one, or tap **Join** on the card.",
+            "Tap **Join & Sync Steps** (or Distance / Runs).",
+            "Come back and tap **Sync My Steps** to update your progress on the **Leaderboard**."
+          ],
+          "note": "Challenges are open to the whole Wockett community. You need to be signed in to iCloud."
+        },
+        {
+          "id": "share-a-challenge",
+          "title": "Share a challenge",
+          "shots": [
+            {"file": "challenges-share-button.jpg", "alt": "Challenge screen, Share Challenge button", "width": 598, "height": 1300},
+            {"file": "challenges-share-sheet.jpg", "alt": "Share sheet with the invitation", "width": 598, "height": 1300}
+          ],
+          "steps": [
+            "Open a challenge from **Community → Challenges**.",
+            "Tap **Share Challenge**, under the join button.",
+            "Pick Messages, Mail, WhatsApp or any app in the share sheet. Wockett writes the invitation for you, with the goal, how long it runs and a link.",
+            "When a friend taps the link, the challenge opens in Wockett, ready to join. Don't have Wockett yet? The link shows a page with a button to get it."
+          ],
+          "note": "Anyone can share a challenge, not just the person who made it. Distances and paces use your units, miles or kilometres."
+        }
+      ]
+    },
+    {
+      "id": "routes",
+      "toc": "Making routes",
+      "title": "Making routes",
+      "lead": "Build your own route on the map, save a walk you just did, or let Wockett find one for you.",
+      "articles": [
+        {
+          "id": "build-a-route-on-the-map",
+          "title": "Build a route on the map",
+          "shots": [
+            {"file": "routes-home-my-routes.jpg", "alt": "Home, My Routes", "width": 598, "height": 1300},
+            {"file": "routes-build-route-map-with-waypoints.jpg", "alt": "Build Route map with waypoints", "width": 598, "height": 1300},
+            {"file": "routes-save-route-name-sheet.jpg", "alt": "Save Route name sheet", "width": 598, "height": 1300}
+          ],
+          "steps": [
+            "On **Home**, tap **My Routes**, then **+**.",
+            "Tap the map to add waypoints. Wockett follows real paths between them.",
+            "Choose **Walk**, **Run** or **Ride**, and turn on **Loop** to end where you started. **Undo** removes the last point.",
+            "Tap **Save Route**, give it a name, and tap **Save**."
+          ]
+        },
+        {
+          "id": "save-a-walk-as-a-route",
+          "title": "Save a walk as a route",
+          "shots": [
+            {"file": "routes-summary-save-as-custom-route.jpg", "alt": "summary, Save as Custom Route", "width": 598, "height": 1300},
+            {"file": "routes-route-name-prompt.jpg", "alt": "route name prompt", "width": 598, "height": 1300}
+          ],
+          "steps": [
+            "After a walk, on the summary screen, tap **Save as Custom Route**.",
+            "Type a name and tap **Save**. It's now in My Routes."
+          ]
+        },
+        {
+          "id": "walk-a-saved-route",
+          "title": "Walk a saved route",
+          "shots": [
+            {"file": "routes-saved-route-detail.jpg", "alt": "saved route detail", "width": 598, "height": 1300},
+            {"file": "routes-guided-walk-on-route.jpg", "alt": "guided walk on route", "width": 598, "height": 1300}
+          ],
+          "steps": [
+            "Open **My Routes** and tap the route.",
+            "Pick Walk, Run or Ride, then tap **Start** in the bar at the bottom of the screen.",
+            "Under the route's name you'll see its distance, time, climb and difficulty, with a line saying what made it easy or hard.",
+            "From the same screen you can view its history, open it in Apple Maps, or share it to the community. Sharing shows a map of exactly what will be posted before you tap Share."
+          ]
+        },
+        {
+          "id": "let-wockett-find-a-route",
+          "title": "Let Wockett find a route",
+          "shots": [
+            {"file": "routes-routes-tab-find-routes.jpg", "alt": "Routes tab, Find Routes", "width": 598, "height": 1300},
+            {"file": "routes-results-panel.jpg", "alt": "results panel", "width": 598, "height": 1300},
+            {"file": "routes-trails-list.jpg", "alt": "Trails list", "width": 598, "height": 1300}
+          ],
+          "steps": [
+            "Open the **Routes** tab and choose **Routes** or **Trails**.",
+            "Pick Walk, Run or Ride and how long you have: **Finish Goal**, 20, 30 or 45 min.",
+            "Tap **Find Routes**, look through the suggestions, pick one, and tap **Start** in the bar under the list.",
+            "Tap the bookmark on a route to keep it."
+          ],
+          "note": "Want trails from another state? Tap **Trail regions and offline data** under the Trails list (or go to **Settings → About → Trail Regions**) and tap **Download**. A download keeps trail lines and details on your phone; the map, directions and weather still need a connection. Use **Filters** above the list for loops only, surface, length or trails marked no dogs."
+        }
+      ]
+    },
+    {
+      "id": "apple-watch",
+      "toc": "Apple Watch",
+      "title": "Using Wockett on Apple Watch",
+      "lead": "Starting in version 1.20, use your watch to follow and control the activity your paired iPhone records.",
+      "articles": [
+        {
+          "id": "start-or-control-an-activity",
+          "title": "Start or control an activity",
+          "since": "1.20",
+          "steps": [
+            "To start from your wrist, open Wockett on your unlocked iPhone first. Open Wockett on your watch, then choose Walk, Run, Ride or Indoor.",
+            "While your activity is running, check elapsed time, distance and pace or speed. Use Pause or Resume from your watch. Indoor sessions show on your watch, but you pause and finish them on your iPhone.",
+            "To finish, press and hold Finish, then confirm on your watch. Your iPhone saves the activity."
+          ],
+          "note": "If the watch loses its connection to your iPhone, the controls become available again when the two reconnect."
+        },
+        {
+          "id": "add-wockett-to-your-watch-face",
+          "title": "Add Wockett to your watch face",
+          "since": "1.20",
+          "paragraphs": [
+            "Edit a compatible watch face and pick a Wockett complication for your daily steps, your pets’ steps or quick access to the Start screen. You can also add Wockett to the Smart Stack."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tips",
+      "toc": "Quick tips",
+      "title": "Quick tips",
+      "tips": [
+        {
+          "id": "start-with-siri",
+          "icon": "🗣️",
+          "title": "Start with Siri",
+          "text": "Say \"Hey Siri, start a walk with Wockett\", or ask \"How many steps today in Wockett\"."
+        },
+        {
+          "id": "control-center",
+          "icon": "🎛️",
+          "title": "Control Center",
+          "text": "Add Start Walk to Control Center to start a walk in one tap."
+        },
+        {
+          "id": "lock-screen-controls",
+          "icon": "🔒",
+          "title": "Lock Screen controls",
+          "text": "Pause, resume or end your walk from the Lock Screen or Dynamic Island."
+        },
+        {
+          "id": "auto-resume",
+          "icon": "🚦",
+          "title": "Auto-resume",
+          "text": "Stopped at a crossing? Wockett pauses, then picks up again by itself when you move."
+        },
+        {
+          "id": "voice-cues",
+          "icon": "🔊",
+          "title": "Voice cues",
+          "text": "Turn on voice cues and water breaks under More during a walk."
+        },
+        {
+          "id": "forgot-your-phone",
+          "icon": "📝",
+          "title": "Forgot your phone?",
+          "text": "Log a past walk from Health → Activity History."
+        },
+        {
+          "id": "home-screen-widget",
+          "icon": "📱",
+          "title": "Home Screen widget",
+          "text": "Add the Wockett widget to see today's steps without opening the app."
+        },
+        {
+          "id": "indoor-walks",
+          "icon": "🏠",
+          "title": "Indoor walks",
+          "text": "Treadmill or bad weather? Choose Indoor on Home."
+        }
+      ]
+    },
+    {
+      "id": "faq",
+      "toc": "FAQ",
+      "title": "FAQ & troubleshooting",
+      "faqs": [
+        {
+          "id": "my-steps-show-0",
+          "question": "My steps show 0",
+          "answer": "Wockett reads steps from Apple Health. Check that Wockett has Health access in the Health app under Sharing. Still stuck? In **Settings → Tracking**, switch **Data source** to App Only and back to Apple Health."
+        },
+        {
+          "id": "i-got-the-untracked-walk-notification-hours-later",
+          "question": "I got the \"untracked walk\" notification hours later",
+          "answer": "iOS only lets Wockett check in the background a few times a day, so this notice arrives after your walk, not during it. If Wockett is open, Home offers to start tracking straight away."
+        },
+        {
+          "id": "challenges-or-the-community-won-t-load",
+          "question": "Challenges or the community won't load",
+          "answer": "Challenges, shared routes and the achievement feed need you to be signed in to iCloud in the iPhone Settings app."
+        },
+        {
+          "id": "will-my-walks-move-to-a-new-iphone",
+          "question": "Will my walks move to a new iPhone?",
+          "answer": "Yes. Your history syncs through your own private iCloud, so signing in with the same Apple Account brings it back."
+        },
+        {
+          "id": "routes-says-my-location-is-off",
+          "question": "Routes says my location is off",
+          "answer": "Wockett plans routes from where you are, so with Location off it tells you before you search. Tap **Choose a starting place** and search for an address, park or station: Find Routes and Trails then work from there. Or tap **Plan on the map** to draw a route yourself, or turn Location back on in the iPhone Settings app. If you start a route that begins far from you, Wockett asks first."
+        },
+        {
+          "id": "i-pressed-finish-by-accident",
+          "question": "I pressed Finish by accident",
+          "answer": "Finishing needs a one-second hold, then a confirmation. Tap **Keep walking** and nothing is lost."
+        },
+        {
+          "id": "where-is-wockett-available",
+          "question": "Where is Wockett available?",
+          "answer": "Wockett is free on the App Store for iPhone and iPad. If you can't find it, it may not be offered in your country's App Store yet: email [support@wockett.app](mailto:support@wockett.app) and tell us where you are."
+        }
+      ],
+      "more": "Still need help? Email [support@wockett.app](mailto:support@wockett.app)."
+    },
+    {
+      "id": "new",
+      "toc": "What's new",
+      "title": "What's new",
+      "releases": [
+        {
+          "id": "version-1-20",
+          "version": "1.20",
+          "items": [
+            "[Wockett on Apple Watch](#apple-watch) adds controls for an active workout and watch face complications for daily steps, pet steps and quick access to Start."
+          ]
+        },
+        {
+          "id": "version-1-19",
+          "version": "1.19",
+          "items": [
+            "With Location off, __choose a starting place__ and Routes and Trails plan from there.",
+            "Start is always on screen, in a bar under the route list and at the foot of a saved route.",
+            "A saved route says why it's rated easy or hard, and short flat routes no longer read Hard.",
+            "Trails has one Filters button, and Trail Regions says what a download keeps offline.",
+            "Readiness and Walking health only give a verdict when there's enough recent data."
+          ]
+        },
+        {
+          "id": "version-1-18",
+          "version": "1.18",
+          "items": [
+            "Home opens on __Start an activity__, with your three newest activities under it.",
+            "Search and filter Activity History, and find Edit details, Repeat and Share in each row's More menu.",
+            "A pet's page shows its own share of each outing, and pet steps are labelled as estimates.",
+            "Rides no longer count as steps in your streak, calendar, Insights or records.",
+            "Text reads in full at the largest text sizes, and an activity whose save fails is no longer lost."
+          ]
+        },
+        {
+          "id": "version-1-17",
+          "version": "1.17",
+          "items": [
+            "__Hikes__: start a walk from the Trails list and it's recorded as a hike.",
+            "Current pace beside your average, and splits per mile or kilometre on every outdoor walk and run.",
+            "Climb: how far up and down you went on outdoor walks, runs and rides.",
+            "Trail facts on a trail's details, and after a trail walk you can help the next walker with a few one-tap answers.",
+            "Save Image on the walk card's share sheet puts it straight into Photos."
+          ]
+        },
+        {
+          "id": "version-1-16",
+          "version": "1.16",
+          "items": [
+            "__Share a challenge__ with a link that opens it in Wockett, ready to join.",
+            "Nominate a trail, and see the team's picks under \"Featured near you\" in the Trails list.",
+            "Delete your own shared routes, posts and challenge entries, and see who you've blocked in Settings → Community.",
+            "Every activity ends on the same summary, with personal records kept per activity.",
+            "Your walk, run or ride shows on Apple Watch's Smart Stack."
+          ]
+        },
+        {
+          "id": "version-1-15",
+          "version": "1.15",
+          "items": [
+            "New __Health → Insights__: weekly and monthly trends, including each pet's totals.",
+            "Cleaner trails list, and long trails can be walked out and back with a \"Turn around here\" cue.",
+            "Download trails for more states from Settings → About → Trail Regions.",
+            "Community likes and Wocketts count for everyone; Report and Block work better.",
+            "Rate Wockett from Settings → Support, and a new animated launch screen."
+          ]
+        },
+        {
+          "id": "version-1-14",
+          "version": "1.14",
+          "items": [
+            "A redesigned Home with a Today card: choose your activity, then tap Start.",
+            "Get walking or cycling directions to a trail without leaving the app.",
+            "Hold to finish, then confirm, so a walk never ends by accident.",
+            "Pets get credit for the whole walk, however it ends.",
+            "Siri, Control Center and the widget work more reliably."
+          ]
+        }
+      ]
+    }
+  ]
+}

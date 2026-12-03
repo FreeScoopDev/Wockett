@@ -55,6 +55,8 @@ jobs:
     # grouping reports, open vs resolved, the snapshot written before every
     # removal, the activity counts. Also the challenge link page's rules
     # (docs/c/link.js). Node's own test runner, no packages.
+    # And that docs/help.html is the page scripts/help_page.py makes from
+    # Help/HelpGuide.json (Python's standard library, preinstalled on the runner).
     steps:
       - name: Check out repo
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -64,6 +66,7 @@ jobs:
           node-version: '22'
       - name: node --test
         run: node --test tests/staff/*.test.mjs tests/c/*.test.mjs
+      - run: python3 scripts/help_page.py --check  # docs/help.html must match Help/HelpGuide.json
 
   swiftlint:
     name: SwiftLint

@@ -77,6 +77,17 @@ details p { margin-top: 10px; color: var(--ink-soft); font-size: 0.95em; }
 .release ul { padding-left: 20px; color: var(--ink-soft); }
 .release li { margin-bottom: 6px; }
 .help .more { margin-top: 16px; color: var(--ink-soft); font-size: 0.9em; }
+.help [hidden] { display: none !important; }
+.help-search { margin-top: 1.5rem; }
+.help-search label { display: block; font-family: var(--rounded); font-weight: 600; margin-bottom: 6px; }
+.help-search input { width: 100%; font: inherit; font-size: 1rem; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.help-search input::placeholder { color: var(--muted); }
+.help-search input:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.search-status, .search-empty { margin-top: 8px; color: var(--ink-soft); font-size: 0.9em; }
+.search-status:empty { display: none; }
+.still-stuck { margin-top: 12px; color: var(--muted); font-size: 0.85em; }
+details .still-stuck { margin-top: 8px; }
+.since { display: inline-block; margin-left: 8px; padding: 2px 9px; border-radius: 999px; background: var(--raised); color: var(--link); font-family: var(--body); font-size: 0.65em; font-weight: 600; vertical-align: middle; }
 
 /* Privacy Policy and Terms of Service: long-form text (the page width and h1 are in home.css) */
 main.doc { line-height: 1.65; }
