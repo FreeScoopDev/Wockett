@@ -2,7 +2,31 @@
 
 Every screenshot on the help page is listed in `Help/HelpGuide.json`, the file `scripts/help_page.py` makes `docs/help.html` from: each article's `shots` gives the file in `docs/help/`, its alt text and its size. This file lists them so a session on a Mac can retake them in one pass. It is excluded from the website (`docs/_config.yml`).
 
-## How to take them
+## Retake them: one command
+
+```bash
+scripts/help_screenshots.sh
+```
+
+It retakes every scripted screenshot below from seeded demo data, with no tapping: it boots a simulator of its own ("Wockett Help iPhone 17", an iPhone 17 created the first time), sets dark appearance and the 9:41 status bar, grants location and walks it along Central Park West, runs the opt-in UI tests in `WockettUITests/HelpScreenshotTests.swift`, shrinks each capture into `docs/help/`, updates its size in `Help/HelpGuide.json` if it changed, and finishes with `python3 scripts/help_page.py` and `--check`. A full run takes about 10 minutes: a minute or two to build, then about 8 for the tests (measured 2026-12-03).
+
+- **One section or one screenshot:** `scripts/help_screenshots.sh pets`, or `scripts/help_screenshots.sh routes-trails-list` (a file name without `.jpg`). Any file-name prefix works; several may be given. `--list` shows what is scripted and by which test.
+- **Before committing,** look at every image it replaced. The tests check they reached the right screen, not that it looks right.
+- It refuses to start while another `xcodebuild` is running, builds into a scratch folder it deletes, and exits non-zero if any selected screenshot was not taken (the file is then left as it was).
+- A new screenshot needs a capture in `HelpScreenshotTests.swift` and a line in the script's `SHOTS` list, or a row under "Still manual".
+
+### Still manual
+
+The demo data cannot reach these, so they keep the existing image until someone retakes them by hand (recipe below):
+
+| File | Why |
+| --- | --- |
+| `help/challenges-challenges-list.jpg` | needs a challenge in CloudKit's public database: creating one needs a simulator signed in to iCloud, and the demo data has none |
+| `help/challenges-challenge-detail-with-leaderboard.jpg` | same |
+| `help/challenges-share-button.jpg` | same |
+| `help/challenges-share-sheet.jpg` | same, and the share sheet is system UI |
+
+## By hand (fallback)
 
 - **Demo data:** run a Debug build on an iPhone 17 simulator with the launch argument `-WKTUITest`. It seeds the screenshot demo data, skips the splash and permission prompts, and turns off animations. Watch for the known issue where the seeded dashboard can look zoomed or cut off; retake if it does.
 - **Appearance:** Dark, to match wockett.app.
