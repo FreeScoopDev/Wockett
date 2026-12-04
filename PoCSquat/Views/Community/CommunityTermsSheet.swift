@@ -39,7 +39,7 @@ struct CommunityTermsSheet: View {
                             link("Privacy Policy", url: CommunityTerms.privacyURL)
                         }
 
-                        Text("Tapping Agree accepts the Terms of Service, including the licence that lets Wockett show what you share.")
+                        Text("Tapping Agree accepts the Terms of Service, including the license that lets Wockett show what you share.")
                             .font(.wktLabel)
                             .foregroundColor(.earthMuted)
                             .fixedSize(horizontal: false, vertical: true)

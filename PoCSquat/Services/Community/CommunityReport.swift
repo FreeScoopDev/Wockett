@@ -9,6 +9,11 @@ import UIKit
 enum SupportContact {
     static let email = "support@wockett.app"
 
+    /// The help page on the website (`docs/help.html`, made from
+    /// `Help/HelpGuide.json`), opened in the browser from Settings → Help.
+    /// A bare link: no tracking or campaign parameters.
+    static let helpURL = URL(string: "https://wockett.app/help.html")
+
     /// A `mailto:` URL. `URLComponents` encodes `&`, `=`, `#` and newlines
     /// inside the values, so user text can't break the URL into extra fields
     /// (checked in CommunityReportTests); building the string by hand can.

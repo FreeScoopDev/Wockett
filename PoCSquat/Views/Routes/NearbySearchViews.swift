@@ -410,7 +410,7 @@ extension MKPointOfInterestCategory {
         case .fitnessCenter: return "Gym"
         case .brewery:       return "Brewery"
         case .winery:        return "Winery"
-        case .theater:       return "Theatre"
+        case .theater:       return "Theater"
         case .movieTheater:  return "Cinema"
         case .zoo:           return "Zoo"
         case .amusementPark: return "Amusement Park"

@@ -367,7 +367,7 @@ struct RecoveryMetricDetailSheet: View {
 
             infoSection(title: "How to improve") {
                 numberedList([
-                    "Prioritise sleep — it's the most powerful single intervention for HRV.",
+                    "Prioritize sleep — it's the most powerful single intervention for HRV.",
                     "Build a balanced training load: alternate high-effort days with easy recovery days.",
                     "Manage stress through breathwork, meditation, or time in nature — all measurably increase HRV.",
                     "Avoid alcohol within 3 hours of bedtime; even small amounts reduce HRV.",
