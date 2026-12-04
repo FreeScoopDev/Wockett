@@ -41,7 +41,7 @@
       "items": [
         "Home opens on __Start an activity__, with your three newest activities under it.",
         "Search and filter Activity History, and find Edit details, Repeat and Share in each row's More menu.",
-        "A pet's page shows its own share of each outing, and pet steps are labelled as estimates.",
+        "A pet's page shows its own share of each outing, and pet steps are labeled as estimates.",
         "Rides no longer count as steps in your streak, calendar, Insights or records.",
         "Text reads in full at the largest text sizes, and an activity whose save fails is no longer lost."
       ]
@@ -52,7 +52,7 @@
       "headline": "Hikes, splits and how far you climbed",
       "items": [
         "__Hikes__: start a walk from the Trails list and it's recorded as a hike.",
-        "Current pace beside your average, and splits per mile or kilometre on every outdoor walk and run.",
+        "Current pace beside your average, and splits per mile or kilometer on every outdoor walk and run.",
         "Climb: how far up and down you went on outdoor walks, runs and rides.",
         "Trail facts on a trail's details, and after a trail walk you can help the next walker with a few one-tap answers.",
         "Save Image on the walk card's share sheet puts it straight into Photos."
@@ -126,7 +126,7 @@
         "A new tab bar: Health, Routes, Home, Community and Settings, so everything is one tap away.",
         "Home has tiles for Walk, Run, Ride and Indoor, and one to find a route.",
         "Community gathers your streaks and badges, the achievement feed, challenges and shared routes; Health holds recovery, your calendar and activity history.",
-        "A new look across the app, with colours that follow your activity and better contrast in light and dark mode.",
+        "A new look across the app, with colors that follow your activity and better contrast in light and dark mode.",
         "Text scales with your preferred text size, and icon-only buttons have VoiceOver labels."
       ]
     },

@@ -53,7 +53,7 @@
             "On **Home**, tap **Add your dog** in the Crew section (or **Manage** if you already have pets).",
             "Tap **Add a Pet**.",
             "Enter a **Name** and choose a **Type**: Dog, Cat, Rabbit, Bird or Other.",
-            "Optionally add a breed, an emoji and a colour. Set a **Daily step goal**, or tap the suggestion for their breed.",
+            "Optionally add a breed, an emoji and a color. Set a **Daily step goal**, or tap the suggestion for their breed.",
             "Tap **Save**."
           ],
           "note": "Walking someone else's dog? Turn on **This pet has an owner to notify** and add the owner's name and phone. Like the rest of the pet's profile, it's kept on your devices and in your private iCloud, and never sent to us."
@@ -139,7 +139,7 @@
             "Pick Messages, Mail, WhatsApp or any app in the share sheet. Wockett writes the invitation for you, with the goal, how long it runs and a link.",
             "When a friend taps the link, the challenge opens in Wockett, ready to join. Don't have Wockett yet? The link shows a page with a button to get it."
           ],
-          "note": "Anyone can share a challenge, not just the person who made it. Distances and paces use your units, miles or kilometres."
+          "note": "Anyone can share a challenge, not just the person who made it. Distances and paces use your units, miles or kilometers."
         }
       ]
     },
@@ -362,7 +362,7 @@
           "items": [
             "Home opens on __Start an activity__, with your three newest activities under it.",
             "Search and filter Activity History, and find Edit details, Repeat and Share in each row's More menu.",
-            "A pet's page shows its own share of each outing, and pet steps are labelled as estimates.",
+            "A pet's page shows its own share of each outing, and pet steps are labeled as estimates.",
             "Rides no longer count as steps in your streak, calendar, Insights or records.",
             "Text reads in full at the largest text sizes, and an activity whose save fails is no longer lost."
           ]
@@ -372,7 +372,7 @@
           "version": "1.17",
           "items": [
             "__Hikes__: start a walk from the Trails list and it's recorded as a hike.",
-            "Current pace beside your average, and splits per mile or kilometre on every outdoor walk and run.",
+            "Current pace beside your average, and splits per mile or kilometer on every outdoor walk and run.",
             "Climb: how far up and down you went on outdoor walks, runs and rides.",
             "Trail facts on a trail's details, and after a trail walk you can help the next walker with a few one-tap answers.",
             "Save Image on the walk card's share sheet puts it straight into Photos."
