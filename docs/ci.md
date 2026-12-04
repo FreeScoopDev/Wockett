@@ -117,7 +117,7 @@ The job id is the `id` of the check run on the commit
 (`gh api repos/FreeScoopDev/Wockett/commits/<sha>/check-runs`).
 
 Fixing it: remove the unwrap. Do not add a `swiftlint:disable` comment — an
-annotation is precisely the thing two SwiftLint runs may honour differently,
+annotation is precisely the thing two SwiftLint runs may honor differently,
 and it was the wrong first guess here.
 
 ## GitHub Actions — `.github/workflows/critic-verdict.yml`
@@ -154,7 +154,7 @@ reason for leaving GitHub Actions (10x billing on a private repo) is gone.
 | Job | What it does |
 | --- | --- |
 | `What changed` | Linux. Classifies the PR's changed paths with `.github/scripts/classify_changes.sh`. |
-| `Unit tests (iOS)` | macOS. `WockettTests` (`--unit-only`), one pre-booted simulator, no parallel clones (since 2026-12-03: on Xcode 27.2 a clone's test runner often "hung before establishing connection"). **Required.** No retries. **Skipped** when every changed path is one the app build cannot see (docs, changelog entries, `prompts/`, `audits/`, `tools/`, the pack-build scripts, the guards workflow, lint config). A job skipped by `if:` reports Success and still satisfies a required check; a path filter on the trigger would leave the check "Expected" and block the merge. Anything unrecognised, and an empty diff, runs it. |
+| `Unit tests (iOS)` | macOS. `WockettTests` (`--unit-only`), one pre-booted simulator, no parallel clones (since 2026-12-03: on Xcode 27.2 a clone's test runner often "hung before establishing connection"). **Required.** No retries. **Skipped** when every changed path is one the app build cannot see (docs, changelog entries, `prompts/`, `audits/`, `tools/`, the pack-build scripts, the guards workflow, lint config). A job skipped by `if:` reports Success and still satisfies a required check; a path filter on the trigger would leave the check "Expected" and block the merge. Anything unrecognized, and an empty diff, runs it. |
 | `UI smoke tests (iOS)` | macOS. `WockettUITests` (`--ui-only`), one pre-booted simulator, no parallel clones. A failing test is retried once (`-retry-tests-on-failure -test-iterations 2`, since 2026-12-03) and fails the job only if it fails twice. **Advisory**, see below. Same skip rule. |
 | `Trail pack builder tests` | Linux. `python3 -m unittest discover -s tools/tests`, only when `tools/` changed. |
 
@@ -169,7 +169,7 @@ trigger filters, so the required `Unit tests (iOS)` check still reports
 merge always follows a ready-for-review run. Converting a PR back to draft does not
 cancel or restart anything.
 
-A newer push to the same PR cancels the run in progress; a push to `main` is never cancelled by the next merge (`cancel-in-progress` is on only for `pull_request` events), because that run is the only test of the merged state. A failing run uploads
+A newer push to the same PR cancels the run in progress; a push to `main` is never canceled by the next merge (`cancel-in-progress` is on only for `pull_request` events), because that run is the only test of the merged state. A failing run uploads
 the xcodebuild log, its stderr and the xcresult bundle as the `test-results`
 artifact (7 days).
 
@@ -211,7 +211,7 @@ the runner's lack of outside services. All of them run on a local
 
 | Test (`WockettUITests`) | On the Actions runner | Why |
 | --- | --- | --- |
-| `testGuidedWalkEndedFromLiveActivityReturnsHome` (`SmokeTests`) | Skipped | The runner doesn't drive Notification Centre reliably (flaky across runs, see the test's comment). |
+| `testGuidedWalkEndedFromLiveActivityReturnsHome` (`SmokeTests`) | Skipped | The runner doesn't drive Notification Center reliably (flaky across runs, see the test's comment). |
 | `testSavedRouteWeatherOpensCollapsed` (`SmokeTests`) | Skipped | Needs WeatherKit, which the runner may not reach. |
 | `testRoutesResultsFitAtAccessibility2` (`SmokeTests`) | Runs, but doesn't require the weather tile | Same WeatherKit reason. |
 | `testElevationChartAtAccessibility2` (`SmokeTests`) | Skips when the elevation service doesn't answer | Public elevation API; any run, not only CI. |
@@ -305,7 +305,7 @@ Consequences:
   `Versions.xcconfig` is **not** updated: Release Flow ignores its build
   number, and only an emergency manual archive reads it.
 - Gaps in the TestFlight build list are normal and carry no information.
-- The three failure signatures are still recognisable regardless of number:
+- The three failure signatures are still recognizable regardless of number:
   parent status fails in seconds with no child check-run → environment pin
   retired; child check-run appears, `action_required` in ~30 s, message
   "conflict with changes made on the pull request target branch" → merge
@@ -334,7 +334,7 @@ Check the PR's base before re-firing anything.
 
 Tell it apart from the pin failure by the parent status: the pin failure
 *posts* a parent status and fails it; this one never posts. Tell it apart from
-a slow queue by comparing with a neighbouring PR: a queued run still shows
+a slow queue by comparing with a neighboring PR: a queued run still shows
 `pending — queued` immediately.
 
 Fix: re-fire the event. Closing and reopening the PR is enough and adds no
@@ -363,7 +363,7 @@ Cause not established, and not diagnosable from our side:
   owner, which is Apple. An earlier version of this section said to check
   Settings → Webhooks; there is nothing there.
 
-So the defence is detection, not prevention: after opening a PR that targets
+So the defense is detection, not prevention: after opening a PR that targets
 `main`, confirm a `Wockett | CI Tests` status appears within a couple of
 minutes, and re-fire if it doesn't:
 
@@ -374,7 +374,7 @@ minutes, and re-fire if it doesn't:
 
 1. **Xcode and macOS are pinned**, on both workflows. They previously tracked
    `Latest Release`, which meant a new Xcode could change the CI toolchain with
-   no commit in this repo — a build starts failing, or behaviour shifts, and
+   no commit in this repo — a build starts failing, or behavior shifts, and
    nothing in `git log` explains it. Pinned, a toolchain upgrade becomes a
    dated, revertible decision.
 
@@ -390,7 +390,7 @@ minutes, and re-fire if it doesn't:
    newest available. Both workflows were re-pinned to **macOS 26.5.1** (Xcode
    26.6 unchanged) and the build was re-run green.
 
-   How to recognise it next time: the parent `Wockett | CI Tests` status
+   How to recognize it next time: the parent `Wockett | CI Tests` status
    fails within seconds of the PR event and the child `… | Test - iOS`
    check-run never appears. A real test or build failure creates the child
    check-run and takes minutes. GitHub carries no detail either way — the

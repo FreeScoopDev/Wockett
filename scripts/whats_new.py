@@ -107,7 +107,7 @@ def validate(data):
 
 
 def nice_date(d):
-    return f"{d.day} {MONTHS[d.month - 1]} {d.year}"
+    return f"{MONTHS[d.month - 1]} {d.day}, {d.year}"
 
 
 HEAD = """\

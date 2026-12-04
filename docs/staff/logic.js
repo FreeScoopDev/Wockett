@@ -1252,7 +1252,7 @@ export const STRAIGHT_STRETCH_M = 500;
 /**
  * The overlap rule for grouping duplicates: two suggestions are the same path
  * when at least OVERLAP_SHARE of the SHORTER line, sampled every
- * OVERLAP_STEP_M metres, lies within OVERLAP_TOLERANCE_M of the longer line.
+ * OVERLAP_STEP_M meters, lies within OVERLAP_TOLERANCE_M of the longer line.
  * 30 m is the "on a known trail" distance the app's detector uses (spec
  * criterion 5): GPS on a wooded path wanders 5-20 m. The shorter line decides,
  * so a walker who did half of a path is grouped with one who did all of it;
@@ -1362,7 +1362,7 @@ export function decodePolyline(text, precision = 5, maxPoints = Infinity) {
   return points;
 }
 
-/** Great-circle distance between two points, in metres. */
+/** Great-circle distance between two points, in meters. */
 export function distanceMeters(a, b) {
   const dLat = rad(b.latitude - a.latitude);
   const dLng = rad(b.longitude - a.longitude);
@@ -1370,14 +1370,14 @@ export function distanceMeters(a, b) {
   return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/** A line's length along its points, in metres. */
+/** A line's length along its points, in meters. */
 export function lineLength(points) {
   let total = 0;
   for (let i = 1; i < (points?.length ?? 0); i += 1) total += distanceMeters(points[i - 1], points[i]);
   return total;
 }
 
-/** A line's length on the flat map round its first point (as grouping measures it), in metres. */
+/** A line's length on the flat map round its first point (as grouping measures it), in meters. */
 export function flatLength(points) {
   const xy = project(points, points[0].latitude, points[0].longitude);
   let total = 0;
@@ -1385,20 +1385,20 @@ export function flatLength(points) {
   return total;
 }
 
-/** The longest gap between two consecutive points, in metres. */
+/** The longest gap between two consecutive points, in meters. */
 export function longestStretch(points) {
   let longest = 0;
   for (let i = 1; i < (points?.length ?? 0); i += 1) longest = Math.max(longest, distanceMeters(points[i - 1], points[i]));
   return longest;
 }
 
-/** Points as metres on a flat map around `lat0`, `lng0` (fine at the scale of a walk). */
+/** Points as meters on a flat map around `lat0`, `lng0` (fine at the scale of a walk). */
 function project(points, lat0, lng0) {
   const k = Math.cos(rad(lat0));
   return points.map((p) => ({ x: EARTH_RADIUS_M * rad(p.longitude - lng0) * k, y: EARTH_RADIUS_M * rad(p.latitude - lat0) }));
 }
 
-/** Points every `step` metres along a flat line, both ends included. */
+/** Points every `step` meters along a flat line, both ends included. */
 function resample(xy, step) {
   const out = [xy[0]];
   let carried = 0;
@@ -1486,7 +1486,7 @@ export function lineIndex(points, tolerance) {
 }
 
 /**
- * A line's points every `step` metres along it (resampled on its own flat
+ * A line's points every `step` meters along it (resampled on its own flat
  * map), as latitude and longitude: made once per line, then placed on any
  * other line's map point by point.
  */
@@ -1520,8 +1520,8 @@ function sharesAtLeast(samples, index, share, spend = () => {}) {
 }
 
 /**
- * The share (0-1) of line `a`, sampled every `step` metres, that lies within
- * `tolerance` metres of line `b`. Lines of fewer than two points share nothing.
+ * The share (0-1) of line `a`, sampled every `step` meters, that lies within
+ * `tolerance` meters of line `b`. Lines of fewer than two points share nothing.
  */
 export function overlapShare(a, b, tolerance = OVERLAP_TOLERANCE_M, step = OVERLAP_STEP_M) {
   if (!Array.isArray(a) || !Array.isArray(b) || a.length < 2 || b.length < 2) return 0;
@@ -1583,7 +1583,7 @@ export function suggestionOf(record) {
   else {
     if (line.length > SUGGESTION_CAPS.points) problems.push('points');
     // Measured on the globe and, as grouping sees it, on the flat map round
-    // its first point: a line across the 180th meridian is a few metres on
+    // its first point: a line across the 180th meridian is a few meters on
     // the globe and 40,000 km on the map. Either over the cap is over it.
     if (lengthMeters > SUGGESTION_CAPS.meters || flatLength(line) > SUGGESTION_CAPS.meters * 1.02) problems.push('meters');
     if (lengthMeters < SHORT_SUGGESTION_M) warnings.push('short');

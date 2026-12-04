@@ -40,7 +40,7 @@ environment picker is at the top of CloudKit Console).
    `http://127.0.0.1:8765`.
 5. Click **Save**. Copy the token it shows: a long string of letters and
    numbers.
-6. Give both tokens to Claude, labelled Development and Production. They
+6. Give both tokens to Claude, labeled Development and Production. They
    are public by design: a CloudKit JS token only names the container and
    works only from those origins. Claude puts them in `config.js` in a PR.
 

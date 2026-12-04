@@ -1,7 +1,7 @@
 /* wockett.app styles, shared by every public page (not staff/, the moderation
-   tool, which has its own). Change a colour here and every page picks it up.
+   tool, which has its own). Change a color here and every page picks it up.
 
-   Colours are the app icon's brand palette, copied exactly from
+   Colors are the app icon's brand palette, copied exactly from
    DesignSystem.swift (brandForest, brandRoad, brandContour, brandWaypoint);
    the rest are mixes of those. scoopsdevstudios.com uses the same tokens.
    Text contrast is noted beside each one; every text pair clears WCAG AA. */
@@ -38,6 +38,15 @@ h1, h2, h3, summary { font-family: var(--rounded); }
 .button:hover { background: #fff; text-decoration: none; }
 .button:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
 .button small { display: block; font-size: 0.7em; font-weight: 400; }
+/* Apple's "Download on the App Store" badge (black, US English), used as
+   Apple supplies it: never recolored or redrawn. Apple's rules: at least 40px
+   tall on screen, and clear space of a quarter of its height (12px at 48px)
+   kept free on every side: the gaps around it (.home-actions, .press-download)
+   are all at least that. */
+.app-store-badge { display: inline-block; line-height: 0; border-radius: 8px; }
+.app-store-badge img { display: block; height: 48px; width: auto; }
+.app-store-badge:focus-visible { outline: 3px solid var(--link); outline-offset: 4px; }
+.press-download { margin: 24px 0 8px; }
 
 .home-link { display: inline-flex; align-items: center; gap: 10px; font-family: var(--rounded); font-weight: 700; font-size: 1.1em; color: var(--ink); margin-bottom: 28px; }
 .home-link:hover { text-decoration: none; }
@@ -140,6 +149,7 @@ a.since:hover { text-decoration: underline; }
 .support .answers li { margin-bottom: 6px; }
 .still-need { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-soft); }
 .still-need a { font-weight: 600; }
+.support-note { margin-top: 6px; color: var(--muted); font-size: 0.9em; }
 .support .promise { margin-top: 40px; }
 .support .promise ul { margin: 10px 0 0 1.2em; color: var(--ink-soft); }
 .support .promise li { margin-bottom: 6px; }
