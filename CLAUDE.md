@@ -71,6 +71,23 @@ way unless there's a strong reason; adding the first one is a real decision.
   iPhone app on the phone, or `WCSession` on the phone reports the watch app
   not installed; `simctl terminate` of the watch app can flip that too.
   Shutting the phone simulator down is how to see "iPhone not reachable".
+  **The watch's connection decisions are `WatchRemoteLink`**
+  (`fix/watch-link-honesty`, 2026-12-04; in WatchWalkLink.swift, pure, tested
+  in `WatchRemoteLinkTests`); `WatchSessionModel` only moves messages and
+  timers. "iPhone not reachable" comes only from `WCSession`; an error, an
+  undecodable reply or the 10 s timeout is "No answer from your iPhone. Try
+  again." (`WatchLinkNotice`), and anything heard from the phone clears both.
+  Every state the phone sends is stamped `sentAt`; a live context older than
+  `staleStateAge` (2 min, or with no stamp: a 1.20 phone) is not shown as
+  running and the watch asks for state instead (replies are always current).
+  Every state after a save carries `lastFinished` (found in Walk History when
+  a session stops being live; indoor walks report it through
+  `WatchBridge.indoorWalkSaved`), so the summary survives a lost Finish
+  reply; the watch shows it once, only for a session it showed live (or
+  while Finish waits), within `summaryMaxAge` (15 min), remembered across
+  launches in `WatchSummaryMemory`. A failed save on Finish replies the
+  paused state with `finishFailure: .notSaved`. All three fields are
+  optional: 1.20 and later builds decode each other.
 - **The watch complications are drawn by `WockettWatchWidgets`**, a watchOS
   WidgetKit extension embedded in `WockettWatch.app/PlugIns`
   (`feat/watch-complications`, 2026-11-20; bundle ID

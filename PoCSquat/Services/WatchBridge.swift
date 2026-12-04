@@ -94,6 +94,15 @@ final class WatchBridge {
     /// Whether the bridge is watching the store (`observeStore`).
     private(set) var observing = false
 
+    /// The last walk finished and saved, by the watch or the phone. Every
+    /// state sent after it carries it (`WatchWalkState.lastFinished`), so a
+    /// watch whose Finish reply was lost still shows the summary. Cleared
+    /// when the next session goes live. Memory only.
+    private(set) var lastFinished: WatchFinishedWalk?
+    /// The live state last worked out, so a walk that stops being live can
+    /// be looked up in Walk History: saved means a summary for the watch.
+    private var lastLive: WatchWalkState?
+
     /// The glance's inputs; nil until the app sets them (and in tests that
     /// do not inject them), so nothing is sent.
     var glanceSource: WatchGlanceSource?
@@ -221,11 +230,64 @@ final class WatchBridge {
     /// Sends the state if the throttle allows. The 1 s timer calls this, and
     /// every command does after acting.
     func refresh() {
-        let state = currentState()
+        var state = currentState()
+        noteFinish(state)
+        state.lastFinished = lastFinished
         let time = now()
         guard throttle.decide(state, now: time) == .sendNow else { return }
+        state.sentAt = time
         sink?.send(state)
         throttle.didSend(state, at: time)
+    }
+
+    /// A state as it goes out in a reply: stamped, with the last finished walk.
+    private func outgoing(_ state: WatchWalkState) -> WatchWalkState {
+        var state = state
+        state.lastFinished = lastFinished
+        state.sentAt = now()
+        return state
+    }
+
+    /// Follows the session from live to not: a walk that left Walk History
+    /// a saved entry (any end path: the walk screen, the Live Activity, the
+    /// mini tile) becomes `lastFinished`. A discard leaves none.
+    private func noteFinish(_ state: WatchWalkState) {
+        if state.isLive {
+            if lastLive?.startDate != state.startDate { lastFinished = nil }
+            lastLive = state
+            return
+        }
+        guard let live = lastLive, let start = live.startDate else { return }
+        lastLive = nil
+        // An indoor walk reports its own save (`indoorWalkSaved`).
+        guard live.mode != .stationary,
+              let saved = store.historyStore?.sessions.first(where: { $0.date == start && !$0.isPetCreditEntry })
+        else { return }
+        lastFinished = finished(saved)
+    }
+
+    /// A saved walk as the watch's summary shows it.
+    private func finished(_ saved: WalkSession) -> WatchFinishedWalk {
+        let mode = Self.watchActivity(for: ActivityMode(rawValue: saved.activityType) ?? .walking)
+        let wording = saved.wording
+        return WatchFinishedWalk(mode: mode, noun: wording.noun, title: wording.displayName,
+                                 startDate: saved.date, finishedAt: now(), usesMiles: usesMiles(),
+                                 summary: WatchWalkSummary(distanceMeters: saved.totalDistance,
+                                                           movingSeconds: saved.elapsedTime))
+    }
+
+    /// The indoor walk screen saved its walk (on Finish, or later from its
+    /// summary's Save): the watch gets the same summary as any other walk.
+    /// Ends the indoor reading too, so the watch hears both in one state.
+    func indoorWalkSaved(_ saved: WalkSession) {
+        lastFinished = finished(saved)
+        lastLive = nil
+        if indoorWalk != nil {
+            indoorWalk = nil
+            if !observing { refresh() }
+        } else {
+            refresh()
+        }
     }
 
     // MARK: - Glance (feat/watch-complications)
@@ -355,11 +417,11 @@ final class WatchBridge {
         defer { refresh() }
         switch command {
         case .requestState:
-            return .state(currentState())
+            return .state(outgoing(currentState()))
 
         case .start(let activity):
             // A session already running is shown, never replaced.
-            if store.isWalkInProgress || indoorWalk != nil { return .state(currentState()) }
+            if store.isWalkInProgress || indoorWalk != nil { return .state(outgoing(currentState())) }
             guard canStart(activity) else { return .needsPhone }
             inbox.post(WalkIntentRequest(mode: Self.mode(for: activity)))
             await waitForStart()
@@ -367,7 +429,7 @@ final class WatchBridge {
             // so rather than leave the watch on "Starting…". If it begins
             // later, the next state shows it.
             guard store.isWalkInProgress || indoorWalk != nil else { return .notStarted }
-            return .state(currentState())
+            return .state(outgoing(currentState()))
 
         case .pause, .resume:
             guard let session = store.session, store.isWalkInProgress else {
@@ -378,7 +440,7 @@ final class WatchBridge {
             let wantsPause = command == .pause
             if wantsPause, !session.isPaused { session.pause(); session.pushLiveActivityState() }
             if !wantsPause, session.isPaused { session.resume(); session.pushLiveActivityState() }
-            return .state(currentState())
+            return .state(outgoing(currentState()))
 
         case .finish:
             guard store.isWalkInProgress else {
@@ -389,15 +451,18 @@ final class WatchBridge {
             // minimised does the same).
             guard let saved = store.end(.save, presentSummary: isAppActive()) else {
                 // The save failed: the walk is still on, paused, and the
-                // phone is asking what to do.
-                return .state(currentState())
+                // phone is asking what to do. The watch says so (a 1.20
+                // watch ignores the field and shows the paused walk).
+                var state = outgoing(currentState())
+                state.finishFailure = .notSaved
+                return .state(state)
             }
-            var state = WatchWalkState(mode: Self.watchActivity(for: ActivityMode(rawValue: saved.activityType) ?? .walking),
-                                       phase: .ended, usesMiles: usesMiles())
-            state.setWording(saved.wording)
-            state.startDate = saved.date
-            state.distanceMeters = saved.totalDistance
-            state.summary = WatchWalkSummary(distanceMeters: saved.totalDistance, movingSeconds: saved.elapsedTime)
+            // The context that follows carries it too, in case this reply is lost.
+            lastFinished = finished(saved)
+            lastLive = nil
+            var state = lastFinished?.endedState ?? WatchWalkState(mode: .walking, phase: .ended, usesMiles: usesMiles())
+            state.lastFinished = lastFinished
+            state.sentAt = now()
             return .state(state)
         }
     }

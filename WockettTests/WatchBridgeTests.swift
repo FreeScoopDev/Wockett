@@ -29,12 +29,13 @@ struct WatchBridgeTests {
         let clock: Clock
     }
 
-    private func rig(canStart: Bool = true, usesMiles: Bool = false) throws -> Rig {
+    /// `withHistory: false` gives the store nowhere to save: every save fails.
+    private func rig(canStart: Bool = true, usesMiles: Bool = false, withHistory: Bool = true) throws -> Rig {
         let config = ModelConfiguration(schema: AppModelContainer.schema, isStoredInMemoryOnly: true,
                                         cloudKitDatabase: .none)
         let container = try ModelContainer(for: AppModelContainer.schema, configurations: config)
         let history = WalkHistoryStore(context: ModelContext(container))
-        let store = ActiveWalkStore(historyStore: history, isAppActive: { false })
+        let store = ActiveWalkStore(historyStore: withHistory ? history : nil, isAppActive: { false })
         let suite = "wkt.tests.watch.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
@@ -319,6 +320,148 @@ struct WatchBridgeTests {
         rig.store.end(.save, releaseSession: false)
         await settle { rig.sink.sent.count > before }
         #expect(rig.sink.sent.last?.phase == .ended)
+    }
+
+    // MARK: - Honest link (fix/watch-link-honesty)
+
+    @Test func everyStateSent_andEveryReply_carriesWhenItWasSent() async throws {
+        let rig = try rig()
+        try beginFree(rig)
+        rig.bridge.refresh()
+        #expect(rig.sink.sent.last?.sentAt == rig.clock.now)
+        rig.clock.now += 30
+        guard case .state(let replied) = await rig.bridge.handle(.requestState) else {
+            Issue.record("expected a state"); return
+        }
+        #expect(replied.sentAt == rig.clock.now)
+        guard case .state(let paused) = await rig.bridge.handle(.pause) else { Issue.record("expected a state"); return }
+        #expect(paused.sentAt == rig.clock.now)
+    }
+
+    @Test func aWalkSavedOnThePhone_sendsItsSummary_inTheContext() throws {
+        let rig = try rig()
+        let session = try beginFree(rig, mode: .running)
+        session.totalDistanceCovered = 2_400
+        session.elapsedTime = 900
+        rig.bridge.refresh()
+        let start = try #require(rig.sink.sent.last?.startDate)
+
+        rig.clock.now += 60
+        rig.store.end(.save, releaseSession: true)   // the Live Activity's End, say
+        rig.bridge.refresh()
+        let sent = try #require(rig.sink.sent.last)
+        #expect(sent.phase == .idle)
+        let finished = try #require(sent.lastFinished)
+        #expect(finished.startDate == start)
+        #expect(finished.finishedAt == rig.clock.now)
+        #expect(finished.mode == .running)
+        #expect(finished.noun == "run")
+        #expect(finished.summary == WatchWalkSummary(distanceMeters: 2_400, movingSeconds: 900))
+    }
+
+    @Test func aWalkSavedOnTheWalkScreen_sendsItsSummary_too() throws {
+        let rig = try rig()
+        try beginFree(rig)
+        rig.bridge.refresh()
+        rig.store.end(.save, releaseSession: false)
+        rig.bridge.refresh()
+        #expect(rig.sink.sent.last?.phase == .ended)
+        #expect(rig.sink.sent.last?.lastFinished != nil)
+        rig.store.endSession()
+        rig.bridge.refresh()
+        #expect(rig.sink.sent.last?.phase == .idle)
+        #expect(rig.sink.sent.last?.lastFinished != nil, "still there once the phone's summary goes")
+    }
+
+    @Test func aDiscardedWalk_sendsNoSummary() throws {
+        let rig = try rig()
+        try beginFree(rig)
+        rig.bridge.refresh()
+        rig.store.end(.discard)
+        rig.bridge.refresh()
+        #expect(rig.sink.sent.last?.phase == .idle)
+        #expect(rig.sink.sent.last?.lastFinished == nil)
+    }
+
+    @Test func watchFinish_theReplyAndTheNextContextBothCarryTheSummary() async throws {
+        let rig = try rig()
+        let session = try beginFree(rig)
+        session.totalDistanceCovered = 800
+        rig.bridge.refresh()
+        guard case .state(let ended) = await rig.bridge.handle(.finish) else { Issue.record("expected a state"); return }
+        #expect(ended.phase == .ended)
+        #expect(ended.sentAt == rig.clock.now)
+        // handle() refreshes as it returns: that context is the reply's backup.
+        let context = try #require(rig.sink.sent.last)
+        #expect(context.phase == .idle)
+        #expect(context.lastFinished?.startDate == ended.startDate)
+        #expect(context.lastFinished?.summary == ended.summary)
+    }
+
+    @Test func theNextWalk_dropsTheLastSummary() throws {
+        let rig = try rig()
+        try beginFree(rig)
+        rig.bridge.refresh()
+        rig.store.end(.save)
+        rig.bridge.refresh()
+        #expect(rig.sink.sent.last?.lastFinished != nil)
+        rig.clock.now += 600
+        try beginFree(rig)
+        rig.bridge.refresh()
+        #expect(rig.sink.sent.last?.phase == .running)
+        #expect(rig.sink.sent.last?.lastFinished == nil)
+    }
+
+    @Test func finish_whenTheSaveFails_saysWhy_andDiscardsNothing() async throws {
+        let rig = try rig(withHistory: false)
+        try beginFree(rig)
+        let reply = await rig.bridge.handle(.finish)
+        guard case .state(let state) = reply else { Issue.record("expected a state, got \(reply)"); return }
+        #expect(state.finishFailure == .notSaved)
+        #expect(state.phase == .paused, "the walk is still on, paused, on the phone")
+        #expect(rig.store.isWalkInProgress)
+        #expect(rig.store.saveFailure != nil)
+        #expect(rig.sink.sent.last?.lastFinished == nil)
+        #expect(rig.sink.sent.last?.finishFailure == nil, "only Finish's reply carries the reason")
+    }
+
+    @Test func anIndoorWalkSaved_reachesTheWatch_asASummary_inOneUpdate() throws {
+        let rig = try rig()
+        let start = rig.clock.now
+        rig.bridge.indoorWalk = IndoorWalkReading(startDate: start, distanceMeters: 300)
+        rig.bridge.refresh()
+        #expect(rig.sink.sent.last?.mode == .stationary)
+        let before = rig.sink.sent.count
+
+        rig.clock.now += 600
+        let walk = WalkSession(id: UUID(), routeName: "Indoor Walk", date: start, elapsedTime: 600,
+                               totalDistance: 300, waypoints: [], lapCount: 1, isLoop: false,
+                               activePetIds: [], activityType: ActivityMode.stationary.rawValue)
+        // As StationaryWalkView: the save is reported, then the reading cleared.
+        rig.bridge.indoorWalkSaved(walk)
+        rig.bridge.indoorWalk = nil
+        rig.bridge.refresh()
+
+        #expect(rig.sink.sent.count == before + 1, "one update: ended, with its summary")
+        let sent = try #require(rig.sink.sent.last)
+        #expect(sent.phase == .idle)
+        let finished = try #require(sent.lastFinished)
+        #expect(finished.startDate == start)
+        #expect(finished.mode == .stationary)
+        #expect(finished.summary == WatchWalkSummary(distanceMeters: 300, movingSeconds: 600))
+        #expect(finished.endedState.shownTitle == "Indoor walk")
+    }
+
+    @Test func throttle_sendsAFinishedWalkAtOnce() {
+        let t0 = Date(timeIntervalSince1970: 0)
+        let idle = WatchWalkState.idle(usesMiles: false)
+        var throttle = WatchSendThrottle()
+        throttle.didSend(idle, at: t0)
+        var withFinish = idle
+        withFinish.lastFinished = WatchFinishedWalk(mode: .stationary, noun: "walk", title: "Indoor walk",
+                                                    startDate: t0, finishedAt: t0, usesMiles: false,
+                                                    summary: WatchWalkSummary(distanceMeters: 1, movingSeconds: 1))
+        #expect(throttle.decide(withFinish, now: t0 + 1) == .sendNow)
     }
 
     @Test func activate_underTests_leavesWatchConnectivityAlone() throws {
