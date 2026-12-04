@@ -152,6 +152,7 @@ enum WktSymbol {
     case lock               // lock (use filled: true for lock.fill)
     case terms              // doc.text (Terms of Service)
     case lockOpen           // lock.open
+    case help               // questionmark.circle (Settings → Help)
     case timer              // timer
     case target             // target (goal)
     case percent            // percent (progress)
@@ -286,6 +287,7 @@ enum WktSymbol {
         case .lock:           return "lock"
         case .terms:          return "doc.text"
         case .lockOpen:       return "lock.open"
+        case .help:           return "questionmark.circle"
         case .timer:          return "timer"
         case .target:         return "target"
         case .percent:        return "percent"

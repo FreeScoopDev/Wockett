@@ -1478,6 +1478,27 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(editor.waitForNonExistence(timeout: 10), "Cancel must close the goal editor")
     }
 
+    /// Settings → Support → Help opens the website's help page in Safari
+    /// (`SupportContact.helpURL`). The app has no other way to the help.
+    func testHelpRowOpensHelpPageInSafari() {
+        XCTAssertTrue(el("home.statCard").waitForExistence(timeout: 10))
+        selectTab("Settings")
+        XCTAssertTrue(el("settings.root").waitForExistence(timeout: 30))
+
+        let row = app.buttons["settings.help"]
+        var swipes = 0
+        while !row.isHittable && swipes < 12 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "Help row missing from Settings → Support")
+        row.tap()
+
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30), "Help did not open in Safari")
+        app.activate()
+    }
+
     // MARK: - 8b. Community You card at the largest text size
 
     /// At Accessibility 2 the You card's two buttons stack, each the full

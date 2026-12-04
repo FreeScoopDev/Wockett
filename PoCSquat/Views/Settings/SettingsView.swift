@@ -349,6 +349,25 @@ struct SettingsView: View {
 
                 // ── Support ───────────────────────────────────────
                 Section {
+                    // The website's help page, in the browser like Privacy
+                    // Policy and Terms. A full in-app guide is for later.
+                    Button {
+                        if let url = SupportContact.helpURL { openURL(url) }
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Help")
+                                Text("How-tos and answers on wockett.app.")
+                                    .font(.wktLabel).foregroundColor(.earthMuted)
+                            }
+                        } icon: {
+                            Image(wkt: .help).wktIcon(.row, tint: .earthGreen)
+                        }
+                        .foregroundColor(.earthGreen)
+                    }
+                    .accessibilityIdentifier("settings.help")
+                    .listRowBackground(Color.earthCard)
+
                     NavigationLink {
                         TipJarView()
                     } label: {

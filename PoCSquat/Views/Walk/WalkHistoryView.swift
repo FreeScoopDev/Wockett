@@ -388,7 +388,7 @@ struct ManualWalkEntrySheet: View {
     // kilometres and multiplied by 1000, so a US user typing their 3-mile
     // walk logged 3 km.
     private static var useMetric: Bool { Locale.current.measurementSystem == .metric }
-    private static var unitWord: String { useMetric ? "Kilometres" : "Miles" }
+    private static var unitWord: String { useMetric ? "Kilometers" : "Miles" }
     private static var unitHint: String { useMetric ? "Distance in km (e.g. 3.5)" : "Distance in miles (e.g. 2.5)" }
 
     /// The typed distance in metres, or nil when it is not a positive number.
