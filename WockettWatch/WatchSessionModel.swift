@@ -4,24 +4,21 @@ import WatchConnectivity
 import WatchKit
 import WidgetKit
 
-/// Owns the Watch's `WCSession`. Holds the latest walk state from the phone
-/// (its application context, or a reply) in a `WatchRemoteDisplay`, whose
-/// rules live in WatchWalkLink.swift where the app's tests cover them, and
-/// sends the person's commands. The watch tracks nothing itself: the phone
-/// owns every session.
+/// Owns the Watch's `WCSession`, and only its plumbing: it moves messages
+/// and timers, and hands every decision (what each context, reply, error,
+/// timeout or reachability change shows) to `WatchRemoteLink`, whose rules
+/// live in WatchWalkLink.swift where the app's tests cover them. The watch
+/// tracks nothing itself: the phone owns every session.
 @Observable @MainActor
 final class WatchSessionModel: NSObject {
-    private(set) var display = WatchRemoteDisplay()
-    /// Skips a context whose walk state the watch already had from a context.
-    @ObservationIgnored private var contextWalkState = WatchContextWalkState()
-    /// Nil until the session has activated and the link has been tried:
-    /// a cold launch shows no "iPhone not reachable" before it knows.
-    /// False only after a send failed or timed out, or the session said the
-    /// phone is out of reach.
-    private(set) var isReachable: Bool?
+    private(set) var link = WatchRemoteLink(memory: WatchSummaryMemory.load(from: .standard))
     /// A command is on its way; the buttons wait for its reply.
     private(set) var isSending = false
     var selectedActivity: WatchActivity = .walking
+
+    var display: WatchRemoteDisplay { link.display }
+    /// The link notice to show, if any.
+    var notice: WatchLinkNotice? { link.notices.shown }
 
     /// How long Start waits for the phone to show a running session.
     private static let startTimeout: Duration = .seconds(12)
@@ -40,30 +37,44 @@ final class WatchSessionModel: NSObject {
         #endif
     }
 
+    /// Changes the link and keeps its summary memory across launches.
+    @discardableResult
+    private func update<T>(_ change: (inout WatchRemoteLink) -> T) -> T {
+        let before = link.display.memory
+        let result = change(&link)
+        if link.display.memory != before { link.display.memory.save(to: .standard) }
+        return result
+    }
+
+    /// Plays the taps and asks for the state when the link says to.
+    private func handle(_ outcome: WatchRemoteLink.Outcome) {
+        play(outcome.taps)
+        if outcome.askForState { send(.requestState) }
+    }
+
     /// Ask the phone for its state; called when the app becomes active.
     func requestState() {
         let session = WCSession.default
         // Before activation there is nothing to ask yet; activation asks.
         guard session.activationState == .activated else { return }
-        if let context = contextWalkState.fresh(from: session.receivedApplicationContext) {
-            apply(display.receive(context))
-        }
+        let context = WatchWire.decode(WatchWalkState.self, from: session.receivedApplicationContext)
+        play(update { $0.context(context, delivered: false, now: Date()) }.taps)
         WatchGlanceStore.receive(WatchGlanceWire.decode(from: session.receivedApplicationContext))
         send(.requestState)
     }
 
     var controlsEnabled: Bool {
-        WatchRemoteDisplay.controlsEnabled(state: display.state, isReachable: isReachable != false) && !isSending
+        link.controlsEnabled && !isSending
     }
 
     func start() {
-        display.beginStart()
+        update { $0.beginStart() }
         send(.start(selectedActivity))
         startTimeoutTask?.cancel()
         startTimeoutTask = Task { [weak self] in
             try? await Task.sleep(for: Self.startTimeout)
-            guard !Task.isCancelled, let self, self.display.screen == .starting else { return }
-            self.display.commandFailed()
+            guard !Task.isCancelled, let self else { return }
+            self.update { $0.startTimedOut() }
         }
     }
 
@@ -72,18 +83,19 @@ final class WatchSessionModel: NSObject {
     }
 
     func finish() {
+        update { $0.beginFinish() }
         send(.finish)
     }
 
     func dismissSummary() {
-        display.dismissSummary()
+        update { $0.dismissSummary() }
     }
 
     /// The Start launcher on the watch face opened the app: show the idle
     /// picker (a finished walk's summary steps aside; a live session stays
     /// on screen). It starts nothing.
     func openedFromStartLauncher() {
-        if display.screen == .summary { display.dismissSummary() }
+        if display.screen == .summary { dismissSummary() }
     }
 
     // MARK: - Background delivery
@@ -104,12 +116,9 @@ final class WatchSessionModel: NSObject {
 
     // MARK: - Sending
 
-    /// How long a command waits for the phone's reply before the watch says
-    /// the iPhone is out of reach. Longer than the phone's 5 s wait for a
-    /// walk to start.
-    private static let replyTimeout: Duration = .seconds(10)
-    /// How often the watch asks for the phone's state while it is marked
-    /// out of reach (a request for state changes nothing on the phone).
+    /// How often the watch asks for the phone's state while it is out of
+    /// reach or a command went unanswered (a request for state changes
+    /// nothing on the phone).
     private static let recoveryInterval: Duration = .seconds(10)
     @ObservationIgnored private var pendingCommand: UUID?
     @ObservationIgnored private var recoveryTask: Task<Void, Never>?
@@ -119,26 +128,23 @@ final class WatchSessionModel: NSObject {
     private func send(_ command: WatchCommand) {
         let session = WCSession.default
         guard session.activationState == .activated, session.isReachable else {
-            // A request for state is only asked when the link may be up; a
-            // command the person pressed says why nothing happened.
-            if command == .requestState, isReachable == nil { return }
-            markUnreachable()
-            if command != .requestState { display.commandFailed() }
+            update { $0.cannotSend(command) }
+            recoverIfNeeded()
             return
         }
         let id = UUID()
         if command != .requestState {
             isSending = true
             pendingCommand = id
-            // A phone that went away without the system noticing yet: stop
-            // waiting, say so, and let the person try again later.
+            // No reply in time: stop waiting, say so, and let the person
+            // try again. A reply after this still shows the phone's state.
             Task { [weak self] in
-                try? await Task.sleep(for: Self.replyTimeout)
+                try? await Task.sleep(for: .seconds(WatchRemoteLink.replyTimeout))
                 guard let self, self.pendingCommand == id else { return }
                 self.pendingCommand = nil
                 self.isSending = false
-                self.display.commandFailed()
-                self.markUnreachable()
+                self.update { $0.noAnswer(to: command) }
+                self.recoverIfNeeded()
             }
         }
         session.sendMessage(WatchWire.encode(command), replyHandler: { @Sendable message in
@@ -147,41 +153,45 @@ final class WatchSessionModel: NSObject {
             WatchGlanceStore.receive(WatchGlanceWire.decode(from: message))
             Task { @MainActor in self.received(reply, to: command, id: id) }
         }, errorHandler: { @Sendable _ in
-            Task { @MainActor in self.received(nil, to: command, id: id) }
+            Task { @MainActor in self.failed(command, id: id) }
         })
     }
 
+    private func finishedWaiting(for command: WatchCommand, id: UUID) {
+        guard command != .requestState else { return }
+        if pendingCommand == id { pendingCommand = nil }
+        isSending = pendingCommand != nil
+    }
+
     private func received(_ reply: WatchReply?, to command: WatchCommand, id: UUID) {
-        if command != .requestState {
-            // A reply after the timeout still shows the phone's state.
-            if pendingCommand == id { pendingCommand = nil }
-            isSending = pendingCommand != nil
-        }
-        guard let reply else {
-            markUnreachable()
-            display.commandFailed()
+        finishedWaiting(for: command, id: id)
+        handle(update { $0.replied(reply, to: command, now: Date()) })
+        recoverIfNeeded()
+    }
+
+    private func failed(_ command: WatchCommand, id: UUID) {
+        finishedWaiting(for: command, id: id)
+        update { $0.noAnswer(to: command) }
+        recoverIfNeeded()
+    }
+
+    /// While a notice is up, asks for the state now and then until the
+    /// phone answers (on a watch the system also reports the link coming
+    /// back: `sessionReachabilityDidChange`). Stops once nothing is wrong.
+    private func recoverIfNeeded() {
+        guard link.notices.needsRecovery else {
+            recoveryTask?.cancel()
+            recoveryTask = nil
             return
         }
-        markReachable()
-        apply(display.receive(reply: reply, to: command))
-    }
-
-    private func markReachable() {
-        isReachable = true
-        recoveryTask?.cancel()
-        recoveryTask = nil
-    }
-
-    /// Keeps the last state on screen, disables the buttons and asks for the
-    /// state now and then until the phone answers (on a watch the system
-    /// also reports the link coming back: `sessionReachabilityDidChange`).
-    private func markUnreachable() {
-        isReachable = false
         guard recoveryTask == nil else { return }
         recoveryTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.recoveryInterval)
-                guard let self, self.isReachable == false else { return }
+                guard let self, self.link.notices.needsRecovery else {
+                    self?.recoveryTask = nil
+                    return
+                }
                 if WCSession.default.isReachable { self.send(.requestState) }
             }
         }
@@ -189,7 +199,7 @@ final class WatchSessionModel: NSObject {
 
     // MARK: - Wrist taps
 
-    private func apply(_ taps: [WatchHapticEvent]) {
+    private func play(_ taps: [WatchHapticEvent]) {
         guard let tap = taps.last else { return }
         let device = WKInterfaceDevice.current()
         switch tap {
@@ -240,34 +250,32 @@ final class WatchSessionModel: NSObject {
     /// Seeds reachability from the session: reachable now, or unknown for
     /// a moment (the link to the phone can come up just after activation;
     /// `sessionReachabilityDidChange` says so). Still unknown after that,
-    /// the phone is out of reach.
+    /// and the session says not reachable: the phone is out of reach.
     fileprivate func activated(reachable: Bool) {
-        if reachable { isReachable = true }
+        update { $0.activated(reachable: reachable) }
         requestState()
         guard !reachable else { return }
         Task { [weak self] in
             try? await Task.sleep(for: Self.reachabilityGrace)
-            guard let self, self.isReachable == nil, !WCSession.default.isReachable else { return }
-            self.markUnreachable()
+            guard let self else { return }
+            self.update { $0.activationGraceEnded(sessionReachable: WCSession.default.isReachable) }
+            self.recoverIfNeeded()
         }
     }
 
     private static let reachabilityGrace: Duration = .seconds(3)
 
-    /// A context from the phone. A glance-only change carries the same walk
-    /// state again, possibly older than a reply already shown: skipped.
+    /// A context from the phone: it clears the notices. A glance-only
+    /// change carries the same walk state again, possibly older than a
+    /// reply already shown: skipped.
     fileprivate func contextArrived(_ state: WatchWalkState?) {
-        guard let state = contextWalkState.fresh(state) else { return }
-        markReachable()
-        apply(display.receive(state))
+        handle(update { $0.context(state, delivered: true, now: Date()) })
+        recoverIfNeeded()
     }
 
     fileprivate func reachabilityChanged(_ reachable: Bool) {
-        if reachable {
-            if isReachable != true { send(.requestState) }
-        } else {
-            markUnreachable()
-        }
+        handle(update { $0.reachabilityChanged(reachable) })
+        recoverIfNeeded()
     }
 }
 
