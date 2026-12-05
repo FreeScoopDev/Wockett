@@ -61,6 +61,8 @@ final class WatchSessionModel: NSObject {
         play(update { $0.context(context, delivered: false, now: Date()) }.taps)
         WatchGlanceStore.receive(WatchGlanceWire.decode(from: session.receivedApplicationContext))
         send(.requestState)
+        // A stale context keeps asking until the phone answers.
+        recoverIfNeeded()
     }
 
     var controlsEnabled: Bool {
@@ -175,11 +177,12 @@ final class WatchSessionModel: NSObject {
         recoverIfNeeded()
     }
 
-    /// While a notice is up, asks for the state now and then until the
-    /// phone answers (on a watch the system also reports the link coming
+    /// While a notice is up, or a stale context waits for the real state
+    /// (`WatchRemoteLink.needsRecovery`), asks for the state now and then
+    /// until the phone answers (on a watch the system also reports the link coming
     /// back: `sessionReachabilityDidChange`). Stops once nothing is wrong.
     private func recoverIfNeeded() {
-        guard link.notices.needsRecovery else {
+        guard link.needsRecovery else {
             recoveryTask?.cancel()
             recoveryTask = nil
             return
@@ -188,7 +191,7 @@ final class WatchSessionModel: NSObject {
         recoveryTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.recoveryInterval)
-                guard let self, self.link.notices.needsRecovery else {
+                guard let self, self.link.needsRecovery else {
                     self?.recoveryTask = nil
                     return
                 }

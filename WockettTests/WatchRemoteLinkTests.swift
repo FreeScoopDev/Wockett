@@ -323,6 +323,64 @@ struct WatchRemoteLinkTests {
         #expect(link.display.state?.distanceMeters == 500)
     }
 
+    /// Critic finding: a request for state a stale context sent, that then
+    /// fails, is asked again until the phone answers.
+    @Test func aStaleContext_thenTheRequestFails_keepsAsking() {
+        var link = WatchRemoteLink()
+        let stale = link.context(state(.paused, sentAt: nil), delivered: false, now: Self.now)
+        #expect(stale.askForState)
+        #expect(link.needsRecovery)
+        link.noAnswer(to: .requestState)
+        #expect(link.needsRecovery, "the error does not end the asking")
+        _ = link.replied(nil, to: .requestState, now: Self.now)
+        #expect(link.needsRecovery, "nor does a reply that did not decode")
+        #expect(link.notices.shown == nil, "quietly: the person pressed nothing")
+        _ = link.replied(.state(state(.paused)), to: .requestState, now: Self.now)
+        #expect(!link.needsRecovery)
+        #expect(link.display.screen == .live)
+    }
+
+    @Test func aFreshContext_endsTheAsking_too() {
+        var link = WatchRemoteLink()
+        _ = link.context(state(.paused, sentAt: nil), delivered: false, now: Self.now)
+        _ = link.context(state(.paused), delivered: true, now: Self.now)
+        #expect(!link.needsRecovery)
+    }
+
+    /// Critic finding: a running state on screen, then a newer context too
+    /// old to show (the walk was paused 3 minutes ago): the old timer goes.
+    @Test func aNewerStaleContext_stopsAnOlderRunningTimer() {
+        var link = liveLink()
+        #expect(link.display.state?.phase == .running)
+        let pausedAt = Self.now.addingTimeInterval(60)
+        let wokeAt = pausedAt.addingTimeInterval(WatchRemoteLink.staleStateAge + 1)
+        let outcome = link.context(state(.paused, sentAt: pausedAt), delivered: true, now: wokeAt)
+        #expect(outcome.askForState)
+        #expect(outcome.taps.isEmpty, "not a finish")
+        #expect(link.display.state == nil, "no ticking timer left on screen")
+        #expect(link.display.screen == .idle)
+        // The phone's answer brings the walk back, paused.
+        _ = link.replied(.state(state(.paused, sentAt: wokeAt)), to: .requestState, now: wokeAt)
+        #expect(link.display.screen == .live)
+        #expect(link.display.state?.phase == .paused)
+    }
+
+    /// Critic finding: a context queued before launch says nothing about
+    /// reach now; only WCSession does.
+    @Test func aDeliveredContext_doesNotSayThePhoneIsInReach() {
+        var link = WatchRemoteLink()
+        _ = link.context(state(.idle), delivered: true, now: Self.now)
+        #expect(link.notices.reachable == nil)
+        link.activationGraceEnded(sessionReachable: false)
+        #expect(link.notices.shown == .outOfReach, "the grace check still fires")
+
+        var away = liveLink()
+        _ = away.reachabilityChanged(false)
+        _ = away.context(state(.paused), delivered: true, now: Self.now)
+        #expect(away.notices.shown == nil, "a context still clears the notice")
+        #expect(away.notices.reachable == nil, "back to unknown, not to reachable")
+    }
+
     // MARK: - 4. A failed save says so
 
     @Test func finishNotSaved_saysSo_withTheSessionStillThere() {
@@ -357,6 +415,24 @@ struct WatchRemoteLinkTests {
         _ = retried.replied(.state(paused), to: .finish, now: Self.now)
         retried.beginFinish()
         #expect(!retried.display.finishNotSaved)
+    }
+
+    /// Critic finding: a reason from a later phone must not fail the state.
+    @Test func anUnknownFailureReason_decodes_andSaysOnlyWhatIsKnown() throws {
+        for reason in [#""phoneOnFire""#, "42"] {
+            let json = #"{"mode":"running","phase":"paused","startDate":800000000,"pausedDuration":0,"# +
+                #""usesMiles":false,"controllable":true,"finishFailure":"# + reason + "}"
+            let decoded = try JSONDecoder().decode(WatchWalkState.self, from: Data(json.utf8))
+            #expect(decoded.phase == .paused)
+            #expect(decoded.finishFailure == .unknown)
+        }
+        var link = liveLink()
+        var paused = state(.paused)
+        paused.finishFailure = .unknown
+        _ = link.replied(.state(paused), to: .finish, now: Self.now)
+        #expect(link.display.finishProblem?.text == "Finish on your iPhone.")
+        #expect(WatchFinishFailure.notSaved.text == "Couldn't save. Finish on your iPhone.")
+        #expect(WatchWire.decode(WatchWalkState.self, from: WatchWire.encode(paused))?.finishFailure == .unknown)
     }
 
     @Test func theFailureField_onAnythingButFinish_isIgnored() {

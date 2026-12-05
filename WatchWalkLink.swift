@@ -72,6 +72,22 @@ nonisolated enum WatchFinishFailure: String, Codable, Sendable {
     /// Walk History's write failed: nothing was discarded, the session is
     /// paused on the phone, which asks what to do.
     case notSaved
+    /// A reason a later phone sends that this build does not know. Decoded
+    /// as this rather than failing the whole state.
+    case unknown
+
+    init(from decoder: Decoder) throws {
+        let raw = try? decoder.singleValueContainer().decode(String.self)
+        self = raw.flatMap(WatchFinishFailure.init(rawValue:)) ?? .unknown
+    }
+
+    /// The watch's notice: only what is known to be true.
+    var text: String {
+        switch self {
+        case .notSaved: return "Couldn't save. Finish on your iPhone."
+        case .unknown:  return "Finish on your iPhone."
+        }
+    }
 }
 
 /// A walk the phone finished and saved, as the summary screen shows it. It
@@ -397,10 +413,11 @@ nonisolated struct WatchRemoteDisplay: Equatable, Sendable {
     private(set) var needsPhone = false
     /// The phone took Start but did not begin a session in time.
     private(set) var notStarted = false
-    /// Finish reached the phone but it could not save: the session is still
-    /// there, paused, to finish on the phone.
-    private(set) var finishNotSaved = false
+    /// Finish reached the phone but it could not finish (save) the session:
+    /// it is still there, paused, to finish on the phone.
+    private(set) var finishProblem: WatchFinishFailure?
     private var notSavedSession: Date?
+    var finishNotSaved: Bool { finishProblem != nil }
     /// Kept across launches (`WatchSummaryMemory`).
     private(set) var memory: WatchSummaryMemory
     /// The start date of the session the watch last tapped "finished" for.
@@ -444,7 +461,7 @@ nonisolated struct WatchRemoteDisplay: Equatable, Sendable {
         }
         // "Couldn't save" lasts while that session waits, paused, on the phone.
         if finishNotSaved, !(new.phase == .paused && new.startDate == notSavedSession) {
-            finishNotSaved = false
+            finishProblem = nil
             notSavedSession = nil
         }
         state = new
@@ -493,7 +510,7 @@ nonisolated struct WatchRemoteDisplay: Equatable, Sendable {
     /// Finish was confirmed and sent.
     mutating func beginFinish() {
         isFinishing = true
-        finishNotSaved = false
+        finishProblem = nil
         notSavedSession = nil
     }
 
@@ -517,8 +534,8 @@ nonisolated struct WatchRemoteDisplay: Equatable, Sendable {
                 return taps
             }
             let taps = receive(new, now: now)
-            if command == .finish, new.finishFailure != nil, new.isLive {
-                finishNotSaved = true
+            if command == .finish, let failure = new.finishFailure, new.isLive {
+                finishProblem = failure
                 notSavedSession = new.startDate
             }
             return taps
@@ -546,6 +563,16 @@ nonisolated struct WatchRemoteDisplay: Equatable, Sendable {
     mutating func commandFailed() {
         isStarting = false
         isFinishing = false
+    }
+
+    /// The live state on screen is known to be out of date (a newer one
+    /// arrived too old to show): forget it, with no tap, so no old timer
+    /// keeps counting. The phone's answer brings the walk back.
+    mutating func dropLiveState() {
+        guard state?.isLive == true else { return }
+        state = nil
+        finishProblem = nil
+        notSavedSession = nil
     }
 
     /// Done on the summary.
@@ -600,9 +627,19 @@ nonisolated struct WatchLinkNotices: Equatable, Sendable {
         self.reachable = reachable
     }
 
-    /// A context, a message or a reply arrived from the phone.
+    /// A reply arrived: `sendMessage` only answers while the phone is in
+    /// reach, so this one does say it is.
     mutating func heardFromPhone() {
         reachable = true
+        noReply = false
+    }
+
+    /// A context arrived. It clears both notices, but says nothing about
+    /// reach now (one queued before launch arrives with the phone away), so
+    /// reachability goes back to unknown, never to reachable: only
+    /// `WCSession` says that.
+    mutating func contextArrived() {
+        if reachable == false { reachable = nil }
         noReply = false
     }
 
@@ -636,6 +673,9 @@ nonisolated struct WatchRemoteLink: Equatable, Sendable {
 
     private(set) var display: WatchRemoteDisplay
     private(set) var notices = WatchLinkNotices()
+    /// A context was too old to show and the phone has not answered the
+    /// request for state since: keep asking (quietly) until it does.
+    private(set) var awaitingState = false
     /// Skips a context whose walk state the watch already had from a context.
     private var contexts = WatchContextWalkState()
 
@@ -644,8 +684,12 @@ nonisolated struct WatchRemoteLink: Equatable, Sendable {
     }
 
     static func == (lhs: WatchRemoteLink, rhs: WatchRemoteLink) -> Bool {
-        lhs.display == rhs.display && lhs.notices == rhs.notices
+        lhs.display == rhs.display && lhs.notices == rhs.notices && lhs.awaitingState == rhs.awaitingState
     }
+
+    /// Whether the watch should keep asking the phone for its state: a
+    /// notice is up, or a stale context still waits for the real state.
+    var needsRecovery: Bool { notices.needsRecovery || awaitingState }
 
     /// Whether a state is too old to show as running. A state with no
     /// `sentAt` (a 1.20 phone) is of unknown age: stale if live.
@@ -665,13 +709,20 @@ nonisolated struct WatchRemoteLink: Equatable, Sendable {
     /// delivered it, false for the last one read again at launch (heard
     /// before, so it says nothing about the link now).
     mutating func context(_ state: WatchWalkState?, delivered: Bool, now: Date) -> Outcome {
-        if delivered { notices.heardFromPhone() }
+        if delivered { notices.contextArrived() }
         guard let state = contexts.fresh(state) else { return Outcome() }
         if Self.isStale(state, now: now) {
-            // Not shown as running: the idle picker (or what the watch
-            // already shows) stays until the phone answers.
+            // Not shown as running. A live state on screen that is older
+            // than this one is out of date too: it goes, rather than keep
+            // ticking. The idle picker shows until the phone answers.
+            if let shown = display.state, shown.isLive, let newer = state.sentAt,
+               shown.sentAt.map({ $0 < newer }) ?? true {
+                display.dropLiveState()
+            }
+            awaitingState = true
             return Outcome(askForState: true)
         }
+        awaitingState = false
         return Outcome(taps: display.receive(state, now: now))
     }
 
@@ -682,12 +733,14 @@ nonisolated struct WatchRemoteLink: Equatable, Sendable {
             return Outcome()
         }
         notices.heardFromPhone()
+        if case .state = reply { awaitingState = false }
         return Outcome(taps: display.receive(reply: reply, to: command, now: now))
     }
 
     /// `sendMessage`'s error handler ran, or the reply did not come within
     /// `replyTimeout`. A request for state the person did not press stays
-    /// quiet. Nothing the watch shows is taken away.
+    /// quiet (one a stale context sent is asked again: `needsRecovery`).
+    /// Nothing the watch shows is taken away.
     mutating func noAnswer(to command: WatchCommand) {
         guard command != .requestState else { return }
         notices.gotNoReply()

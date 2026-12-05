@@ -134,8 +134,8 @@ struct WatchLiveView: View {
                                                  usesMiles: state.usesMiles), label: "speed")
                 }
 
-                if model.display.finishNotSaved {
-                    WatchNote(symbol: WS.iPhone, text: "Couldn't save. Finish on your iPhone.")
+                if let problem = model.display.finishProblem {
+                    WatchNote(symbol: WS.iPhone, text: problem.text)
                 }
                 if let notice = model.notice {
                     WatchNote(symbol: WS.icon(for: notice), text: notice.text)
