@@ -293,6 +293,15 @@ way unless there's a strong reason; adding the first one is a real decision.
   collections) and `Design/WockettMark.swift`, and keeps its own `WS` list. The share card
   (`ActivitySummaryCard`) keeps fixed point sizes on purpose: it is drawn into
   a fixed-size image. New screens build from these pieces from the start.
+- **Year in review** (Health → Insights → Year in review, `RecapView.swift`)
+  draws a calendar year or month as a card and shares it as an image. The
+  numbers are `RecapSummary` (pure, takes `now` and a `Calendar`): Insights'
+  inclusion rule (`InsightsSummary.counted`) minus pet-credit entries, so
+  rides are in the distance and the card says "activities", never "walked";
+  pet lines are `InsightsSummary.pets`. In January it opens on last year when
+  that has activities. `RecapCard` keeps fixed point sizes and the dark
+  palette like `ActivitySummaryCard`, and Share renders that same view at
+  1080 × 1440 px with the image alone: no caption, no link, no upload.
 - **The website's help page is generated.** Edit `Help/HelpGuide.json` (copy, ids,
   screenshots, What's new), run `python3 scripts/help_page.py`, and commit both;
   never hand-edit `docs/help.html`. `--check` fails if they disagree, and runs in
