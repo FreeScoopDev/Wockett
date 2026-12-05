@@ -86,6 +86,13 @@ enum RecapSummary {
         return range
     }
 
+    /// Whether `date` is in `range`: start included, end excluded, so a
+    /// session at 00:00 on 1 January belongs to the new year only. The one
+    /// membership rule for months, stats and hasSessions.
+    nonisolated static func includes(_ range: DateInterval, _ date: Date) -> Bool {
+        date >= range.start && date < range.end
+    }
+
     /// Whether `now` is inside the period, so it must read as unfinished.
     nonisolated static func isInProgress(_ period: RecapPeriod, now: Date, calendar: Calendar) -> Bool {
         interval(period, calendar: calendar).contains(now)
@@ -113,7 +120,7 @@ enum RecapSummary {
     nonisolated static func months(_ sessions: [WalkSession], in year: Int, calendar: Calendar) -> [RecapPeriod] {
         let range = interval(.year(year), calendar: calendar)
         let months = Set(counted(sessions)
-            .filter { range.contains($0.date) }
+            .filter { includes(range, $0.date) }
             .map { calendar.component(.month, from: $0.date) })
         return months.sorted().map { .month(year: year, month: $0) }
     }
@@ -121,7 +128,7 @@ enum RecapSummary {
     nonisolated static func hasSessions(_ sessions: [WalkSession], in period: RecapPeriod,
                                         calendar: Calendar) -> Bool {
         let range = interval(period, calendar: calendar)
-        return counted(sessions).contains { $0.date >= range.start && $0.date < range.end }
+        return counted(sessions).contains { includes(range, $0.date) }
     }
 
     /// The recap's numbers. A session belongs to the period its start falls
@@ -131,7 +138,7 @@ enum RecapSummary {
         let range = interval(period, calendar: calendar)
         var stats = RecapStats(period: period, metric: metric)
         var days = Set<Date>()
-        for s in counted(sessions) where s.date >= range.start && s.date < range.end {
+        for s in counted(sessions) where includes(range, s.date) {
             stats.sessions += 1
             stats.distanceMeters += s.totalDistance
             stats.duration += s.elapsedTime
@@ -179,8 +186,8 @@ enum RecapText {
     /// "2026", "March 2026": the period's name alone.
     static func name(_ period: RecapPeriod, calendar: Calendar) -> String {
         switch period {
-        case .year(let y):
-            return String(y)
+        case .year:
+            return year(period, calendar: calendar)
         case .month:
             let f = DateFormatter()
             f.calendar = calendar
@@ -189,6 +196,20 @@ enum RecapText {
             f.setLocalizedDateFormatFromTemplate("MMMMy")
             return f.string(from: RecapSummary.interval(period, calendar: calendar).start)
         }
+    }
+
+    /// The period's year as `calendar` writes it: "2026" in the Gregorian
+    /// calendar, "8 Reiwa" in the Japanese one. Formatted from a date in the
+    /// period, never `String(year)`: a year number alone is ambiguous in a
+    /// calendar with eras, so other calendars get the era too.
+    static func year(_ period: RecapPeriod, calendar: Calendar) -> String {
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.locale = calendar.locale ?? .current
+        let gregorian = calendar.identifier == .gregorian || calendar.identifier == .iso8601
+        f.setLocalizedDateFormatFromTemplate(gregorian ? "y" : "Gy")
+        return f.string(from: RecapSummary.interval(.year(period.year), calendar: calendar).start)
     }
 
     /// A month's short name for its chip: "Mar".

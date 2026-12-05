@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 import UIKit
+import SwiftUI
 @testable import PoCSquat
 
 /// Year in review (`RecapSummary`, `RecapText`, `RecapCard`). Every case fixes
@@ -49,6 +50,9 @@ struct RecapSummaryTests {
         #expect(stats(sessions, .year(2026)).distanceMeters == 2_000)
         #expect(stats(sessions, .month(year: 2025, month: 12)).sessions == 1)
         #expect(stats(sessions, .month(year: 2026, month: 1)).sessions == 1)
+        #expect(RecapSummary.months(sessions, in: 2025, calendar: calendar) == [.month(year: 2025, month: 12)],
+                "00:00 on 1 January is not a January chip under last year")
+        #expect(RecapSummary.months(sessions, in: 2026, calendar: calendar) == [.month(year: 2026, month: 1)])
         var utc = calendar
         utc.timeZone = TimeZone(identifier: "UTC")!
         #expect(RecapSummary.stats(sessions, pets: [], period: .year(2025), calendar: utc, metric: true).sessions == 2,
@@ -148,6 +152,34 @@ struct RecapSummaryTests {
         #expect(stats([session(date(2026, 2, 1))], .year(2026)).pets.isEmpty, "no pets: no pet block")
     }
 
+    @Test("A pet's line counts only its sessions inside the period")
+    func petSessionsOutsidePeriod() {
+        let nala = PetProfile(name: "Nala"), rex = PetProfile(name: "Rex")
+        let sessions = [
+            session(date(2025, 12, 31, hour: 23, minute: 59), meters: 9_000, petIds: [rex.id]),  // Rex: only last year
+            session(date(2025, 6, 1), meters: 4_000, petIds: [nala.id]),                        // Nala: last year
+            session(date(2026, 3, 1), meters: 1_500, petIds: [nala.id]),                        // and this year
+            session(date(2027, 1, 1, hour: 0), meters: 7_000, petIds: [nala.id])                // and next year
+        ]
+        let s = stats(sessions, pets: [nala, rex], .year(2026))
+        #expect(s.pets.map(\.name) == ["Nala"], "a pet whose only session is outside the period has no line")
+        #expect(s.pets.first?.sessions == 1)
+        #expect(s.pets.first?.distanceMeters == 1_500)
+    }
+
+    @Test("A pet-credit entry counts in its pet's line, not in the activities")
+    func petCreditInPetLine() {
+        let nala = PetProfile(name: "Nala")
+        let credit = session(date(2026, 6, 1), meters: 800, minutes: 0, activity: "stationary", petIds: [nala.id])
+        #expect(credit.isPetCreditEntry, "fixture")
+        let s = stats([session(date(2026, 6, 2), meters: 1_000), credit], pets: [nala], .year(2026))
+        #expect(s.sessions == 1, "the credit entry is not an activity")
+        #expect(s.distanceMeters == 1_000)
+        #expect(s.pets.map(\.name) == ["Nala"])
+        #expect(s.pets.first?.sessions == 1)
+        #expect(s.pets.first?.distanceMeters == 800)
+    }
+
     @Test("The card names three pets, then 'and N more'")
     func morePets() {
         let pets = (1...5).map { PetProfile(name: "Pet \($0)") }
@@ -193,6 +225,26 @@ struct RecapSummaryTests {
                 == "December 2026 so far")
     }
 
+    @Test("A year is written in the person's calendar, not as a Gregorian number")
+    func japaneseCalendarYear() {
+        var japanese = Calendar(identifier: .japanese)
+        japanese.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        japanese.locale = Locale(identifier: "en_US")
+        let now = date(2026, 12, 4)
+        let y = japanese.component(.year, from: now)
+        let label = RecapText.periodLabel(.year(y), now: now, calendar: japanese)
+        let f = DateFormatter()
+        f.calendar = japanese
+        f.timeZone = japanese.timeZone
+        f.locale = japanese.locale
+        f.setLocalizedDateFormatFromTemplate("Gy")
+        let formatted = f.string(from: now)
+        #expect(label != "\(y) so far", "the bare era year alone is ambiguous")
+        #expect(label != "2026 so far")
+        #expect(label == formatted + " so far")
+        #expect(label.contains("Reiwa"))
+    }
+
     // MARK: Wording and units
 
     @Test("Singular and plural, and the person's unit")
@@ -227,6 +279,28 @@ struct RecapSummaryTests {
         let cg = try #require(image.cgImage)
         #expect(cg.width == 1_080 && cg.height == 1_440)
         #expect(distinctColours(cg) > 2, "a blank or single-colour image is not a card")
+
+        // The card's background, in its 22 pt left padding at mid-height:
+        // away from the rounded corners, the border, the text and the tiles.
+        let dark = UIColor(Color.earthCard).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        #expect(dark.getRed(&r, green: &g, blue: &b, alpha: &a), "fixture")
+        let pixel = try #require(rgb(cg, x: Int(11 * RecapCard.renderScale), y: cg.height / 2))
+        let tolerance = 3.0 / 255
+        #expect(abs(pixel.r - Double(r)) <= tolerance && abs(pixel.g - Double(g)) <= tolerance
+                && abs(pixel.b - Double(b)) <= tolerance,
+                "background \(pixel) is the dark earthCard (\(r), \(g), \(b))")
+    }
+
+    /// One pixel's colour, 0...1, in device RGB.
+    private func rgb(_ image: CGImage, x: Int, y: Int) -> (r: Double, g: Double, b: Double)? {
+        var px = [UInt8](repeating: 0, count: 4)
+        guard let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        // Draw the image shifted so (x, y), counted from the top, lands on the one pixel.
+        ctx.draw(image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
+        return (Double(px[0]) / 255, Double(px[1]) / 255, Double(px[2]) / 255)
     }
 
     /// How many different colours a coarse grid of the image holds.

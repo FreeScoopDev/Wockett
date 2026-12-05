@@ -173,7 +173,7 @@ struct RecapView: View {
 
     var body: some View {
         let stats = RecapSummary.stats(sessions, pets: petStore.pets, period: period, calendar: calendar,
-                                       metric: Locale.current.measurementSystem != .us)
+                                       metric: RouteElevation.defaultMetric)
         let label = RecapText.periodLabel(period, now: now, calendar: calendar)
         ZStack {
             Color.earthBg.ignoresSafeArea()
@@ -223,7 +223,7 @@ struct RecapView: View {
             if years.count > 1 {
                 WktSegmentedPicker(selection: Binding(get: { selectedYear },
                                                       set: { year = $0; month = nil }),
-                                   options: years.map { .init(value: $0, title: String($0)) })
+                                   options: years.map { .init(value: $0, title: RecapText.year(.year($0), calendar: calendar)) })
                     .accessibilityIdentifier("recap.year")
             }
             if !months.isEmpty {
