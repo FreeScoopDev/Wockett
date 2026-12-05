@@ -1,2 +1,0 @@
-### Internal
-- Website (wockett.app): the public pages show Safari's Smart App Banner, so a visitor on iPhone or iPad gets a one-tap route to the App Store page. The home page header and footer link to the App Store, as the other pages' footers already did. A mistyped or stale link now lands on a 404 page with the site's header and links to Home, Help and email support, instead of GitHub's default page. `sitemap.xml` and `robots.txt` tell search engines which four pages to index.

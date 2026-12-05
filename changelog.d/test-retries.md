@@ -1,2 +1,0 @@
-### Internal
-- CI's UI smoke tests retry a failing test once, and the unit tests run on one pre-booted simulator instead of parallel clones. On Xcode 27.2 every UI run failed on exactly one of 57 tests, a different one each time, and three of five unit runs on `main` failed because a simulator clone's test runner never connected. No app code had changed since the last green run. The UI job's timeout goes from 75 to 90 minutes and the unit job's from 45 to 60, because runs are slower on 27.2.

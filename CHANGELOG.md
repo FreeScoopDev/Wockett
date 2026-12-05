@@ -5,6 +5,119 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.21] - 2026-12-04
+
+### Added
+- Settings → Support → Help opens the Wockett help page (wockett.app/help.html)
+  in your browser. Until now the app had no way to reach its own help: people had to
+  know the website existed. A full in-app guide is planned for a later release;
+  the help page is complete and kept current today.
+- The website has three new pages. **What's new** (`whats-new.html`) lists
+  every version that reached the App Store, newest first, with an anchor per
+  version; it is made by `scripts/whats_new.py` from
+  `docs/_data/releases.json`, the same way the help page is made, so a
+  release drafter can propose an entry and `--check` (in the Staff dashboard
+  tests job) catches a page that drifted or a help/support link to an anchor
+  that no longer exists. The help page's "New in" markers now link to the
+  matching version there. **Support** (`support.html`) asks what the problem
+  is about and shows the two or three help answers that usually solve it,
+  then an email to support pre-filled with the topic and the details we
+  always have to ask for (app version, device, iOS version); without
+  JavaScript it is a plain list of every topic. The header's Support link
+  goes there instead of straight to email, so people try the answers first.
+  **Press kit** (`press.html`) gives writers a fact sheet, descriptions, the
+  icon and screenshots to download, and a contact, so a review needs no
+  back-and-forth. The footer links What's new and Press on every page.
+- Year in review (Health → Insights): a card of your year so far, last
+  year, or any month that has activities: the distance, how many activities,
+  active days, the longest streak of days in a row, the longest outing, the
+  time, and up to three pets with their distance. Share sends it as a
+  picture through the system share sheet, so a year of outings can be shown
+  to friends in one image. It is built only from the activities already saved
+  in Wockett, so nothing new is collected. The picture is made on the phone,
+  has no map, place or time of day on it, and nothing is uploaded or
+  attached. In January it opens on the year just finished. The totals follow
+  Insights' rule, so rides are in the distance and the card says "activities",
+  never "walked".
+
+### Changed
+- The website, the help page and What's new now use American spelling
+  (color, kilometers, meters, favorite, license and so on) and American dates
+  (August 26, 2026). Wockett's pages mixed British spelling with an American
+  studio and storefront; one spelling across every page reads as one product.
+  Ids, anchors, file names and links are unchanged, so nothing that points at
+  a help answer breaks.
+- The support page says, under every topic's email link: "Support is free, and
+  always will be. We're a small team, so a real person reads every message and
+  we reply as soon as we can." It promises a real reader without promising a
+  reply time a one-person studio could miss.
+- The home page and the press kit use Apple's official "Download on the App
+  Store" badge (black, US English, unmodified, from Apple's App Store
+  marketing tools) as their download button; the header keeps its compact
+  Download link. Apple asks for its own artwork rather than a homemade button,
+  and people recognize the badge at a glance.
+- American spelling in the app's wording: "license" in the Community terms,
+  "Prioritize sleep" in Recovery, "Theater" among nearby places and
+  "Kilometers" in Activity History, to match the website and help page, which
+  moved to American spelling at the same time.
+- The privacy policy now matches what version 1.20 actually does, checked
+  against the app's code. It no longer mentions "street-level previews", which
+  the app never had. It says location is also used for Home's weather and route
+  suggestions, and that tracking carries on with the screen locked during a
+  walk. It says elevation lookups carry the IP address and the standard app
+  line every internet request does. It says badges and streaks are worked out
+  again on each device, while the best streak and Wocketts given stay on one
+  device. It lists everything that syncs through private iCloud: the full
+  walk-history fields, saved routes and bookmarked locations. It lists
+  everything published to the community (challenges you create, achievement
+  messages, likes and Wocketts, your community name), and says the challenge
+  link page shows a challenge's title to anyone with the link. It credits
+  OpenStreetMap as the trail data source. Email is now the only contact: the
+  policy no longer points privacy questions at the public GitHub repository,
+  where anything written is visible to everyone.
+
+### Fixed
+- Apple Watch: finishing from the watch no longer saves the activity and then
+  shows the start screen with "iPhone not reachable" and no summary. The
+  summary showed only if Finish's own reply arrived; the iPhone now sends the
+  last saved activity with its state too, so the watch shows the summary
+  either way, once, with one tap on the wrist. An activity finished on the
+  iPhone, indoor ones included, now shows its summary on a watch that was
+  showing it.
+- Apple Watch: "iPhone not reachable" now appears only when the watch's
+  connection says the iPhone is out of reach. A command that got an error or
+  no answer in time says "No answer from your iPhone. Try again." instead,
+  and keeps what the watch was showing.
+- Apple Watch: opening the watch app no longer shows an old activity still
+  counting. Each state from the iPhone carries when it was sent; one more
+  than two minutes old is not shown as running until the iPhone answers.
+- Apple Watch: when the iPhone cannot save on Finish, the watch says
+  "Couldn't save. Finish on your iPhone." instead of only "Paused". Nothing
+  is discarded.
+
+### Internal
+- Website (wockett.app): the help page is now made by `scripts/help_page.py` from one file, `Help/HelpGuide.json`, instead of being written by hand. The hand-written page once sat three versions behind the app; a structured file can be drafted, checked and later bundled by the app for in-app help. `--check` runs in the `Staff dashboard tests` job, so a page that disagrees with the file fails CI. The visible text, every id, link and screenshot are unchanged (compared by script). Readers gain a search field that filters articles, tips and questions as you type (inline script, nothing sent or stored, hidden without JavaScript), a "Still stuck?" email link under every article and answer with its title as the subject, "New in 1.20" on the Apple Watch articles, and FAQ structured data for search engines.
+- The help page's screenshots retake themselves: `scripts/help_screenshots.sh`
+  runs new opt-in UI tests (`HelpScreenshotTests`, skipped unless
+  `WKT_HELP_SHOTS=1`) that drive to each screen from the seeded demo data on
+  a simulator of its own, then shrinks, places and size-checks every image
+  and rebuilds the page. A filter retakes one screenshot or one section.
+  Until now every retake was done by hand, so the images went stale after
+  each release. The few screens the demo data cannot reach are listed under
+  "Still manual" in `docs/help/SCREENSHOTS.md`.
+- Website (wockett.app): the public pages show Safari's Smart App Banner, so a visitor on iPhone or iPad gets a one-tap route to the App Store page. The home page header and footer link to the App Store, as the other pages' footers already did. A mistyped or stale link now lands on a 404 page with the site's header and links to Home, Help and email support, instead of GitHub's default page. `sitemap.xml` and `robots.txt` tell search engines which four pages to index.
+- Website (wockett.app): every page now shares the home page's frame: the sticky wordmark header with Help, Support and Download, the same two-line footer, `Page | Wockett` titles, and the home page's type and spacing. Help, the Privacy Policy and the Terms of Service used an older centred look with no way to the rest of the site, and each page's footer was different. Each Help card and FAQ question now has its own `id`, so a link can point straight at one, and a link to a question opens its answer. Help screenshots carry their size so the page doesn't jump as they load and links land in the right place. Help and the legal pages gained canonical and share tags. Rules in `assets/site.css` that no page uses any more are gone. No help or legal wording changed.
+- CI's UI smoke tests retry a failing test once, and the unit tests run on one pre-booted simulator instead of parallel clones. On Xcode 27.2 every UI run failed on exactly one of 57 tests, a different one each time, and three of five unit runs on `main` failed because a simulator clone's test runner never connected. No app code had changed since the last green run. The UI job's timeout goes from 75 to 90 minutes and the unit job's from 45 to 60, because runs are slower on 27.2.
+- UI smoke tests tap the first match of an alert button. On iOS 27 a permission alert lists each button twice, one nested in the other, so an exact lookup failed with "Multiple matching elements": 46 of 57 UI tests failed on the first Xcode 27 CI run, all at the Motion & Fitness prompt. Tests only; the app is unchanged.
+- The watch's connection decisions moved into `WatchRemoteLink`
+  (WatchWalkLink.swift, compiled into both apps), so the unit tests cover
+  them: double delivery of a finish, stale states at the limit, decoding
+  between 1.20 and this build, and the notices. `WatchSessionModel` keeps
+  only the WatchConnectivity plumbing. Every wire change is an optional
+  field, so a 1.20 watch and this iPhone app (and the reverse) still read
+  each other.
+- CI runs on Xcode 27.2 (GitHub's `xcode-27` image), and both Xcode Cloud workflows are pinned to Xcode 27.2 with it. From April 2027 Apple accepts only uploads built with the iOS 27 SDK (ITMS-90725). CI and the release build move together so the tests keep checking the toolchain that ships.
+
 ## [1.20] - 2026-11-24
 
 ### Added
