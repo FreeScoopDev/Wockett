@@ -17,6 +17,7 @@ struct InsightsView: View {
 
     @State private var period: InsightsPeriod = .week
     @State private var showSupporter = false
+    @State private var showRecap = false
 
     private let calendar = Calendar.current
     private var now: Date { Date() }
@@ -37,6 +38,7 @@ struct InsightsView: View {
                         ])
                         .accessibilityIdentifier("insights.periodPicker")
                         summary
+                        recapRow
                         if pro.gate(.advancedAnalytics) {
                             depth
                         } else {
@@ -54,6 +56,7 @@ struct InsightsView: View {
         .navigationTitle("Insights")
         .navigationBarTitleDisplayMode(.large)
         .navigationDestination(isPresented: $showSupporter) { TipJarView() }
+        .navigationDestination(isPresented: $showRecap) { RecapView() }
     }
 
     // MARK: Free: this period
@@ -79,6 +82,32 @@ struct InsightsView: View {
             .init(label: "Steps", value: c.current.steps.formatted(), note: "estimated · rides excluded"),
             .init(label: "Active days", value: "\(c.current.activeDays)", note: InsightsText.versus(c.previous.activeDays, period))
         ])
+    }
+
+    /// Year in review: free, like the rest of this period's totals. Here
+    /// because Insights is where the app's totals already live.
+    private var recapRow: some View {
+        Button { showRecap = true } label: {
+            HStack(spacing: 12) {
+                WktIconBadge(symbol: .calendar, tint: .earthGreen)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Year in review")
+                        .font(.wktRowTitle)
+                        .foregroundColor(.earthCream)
+                    Text("Your year or a month on one card, ready to share")
+                        .font(.wktLabel)
+                        .foregroundColor(.earthMuted)
+                }
+                Spacer()
+                Image(wkt: .chevronRight)
+                    .wktIcon(.inline, tint: .earthMuted)
+                    .accessibilityHidden(true)
+            }
+            .wktCard()
+        }
+        .buttonStyle(BounceButtonStyle(scale: 0.97))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("insights.recap")
     }
 
     private func changeColor(_ c: (current: InsightsTotals, previous: InsightsTotals)) -> Color {
