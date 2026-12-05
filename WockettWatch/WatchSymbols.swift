@@ -18,6 +18,14 @@ enum WS {
     static let pets = "pawprint.fill"
     static let start = "play.fill"
 
+    /// A link notice's icon: the crossed-out phone only when it is out of reach.
+    static func icon(for notice: WatchLinkNotice) -> String {
+        switch notice {
+        case .outOfReach: return notReachable
+        case .noReply:    return iPhone
+        }
+    }
+
     /// The activity's icon, as the iPhone app's `ActivityMode.icon`.
     static func icon(for activity: WatchActivity) -> String {
         switch activity {

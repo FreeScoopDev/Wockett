@@ -290,7 +290,6 @@ struct StationaryWalkView: View {
         // unsaved walk of 100 steps or fewer leaves nothing in history.
         pendingPetCredit += petCreditEntries()
         manager.stop()
-        WatchBridge.shared.indoorWalk = nil
         let session = manager.completedSession()
         if manager.steps > 100, let records = save(session) {
             finished = FinishedIndoorWalk(session: session, records: records, saved: true, petIds: crew)
@@ -300,6 +299,10 @@ struct StationaryWalkView: View {
             finished = FinishedIndoorWalk(session: session, records: [], saved: false, petIds: crew,
                                           saveFailed: manager.steps > 100)
         }
+        // After the save, so a saved walk reaches the watch as its summary
+        // in the same update that ends it (`indoorWalkSaved`), not after an
+        // idle one.
+        WatchBridge.shared.indoorWalk = nil
     }
 
     /// Saves to Activity History, finishes the Health workout, and returns
@@ -314,6 +317,8 @@ struct StationaryWalkView: View {
         pendingPetCredit = []
         finishedSaved = true
         Task { await manager.finishWorkout() }
+        // The watch shows the saved walk's summary, as for any other walk.
+        WatchBridge.shared.indoorWalkSaved(session)
         return records
     }
 

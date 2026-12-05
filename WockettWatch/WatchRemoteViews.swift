@@ -39,8 +39,8 @@ struct WatchIdleView: View {
                         if model.display.notStarted {
                             WatchNote(symbol: WS.iPhone, text: "Your iPhone didn't start it. Try again there.")
                         }
-                        if model.isReachable == false {
-                            WatchNote(symbol: WS.notReachable, text: "iPhone not reachable")
+                        if let notice = model.notice {
+                            WatchNote(symbol: WS.icon(for: notice), text: notice.text)
                         }
                     }
                     .id(Self.noticeID)
@@ -66,7 +66,7 @@ struct WatchIdleView: View {
                 }
             }
             // Start is at the bottom; a refusal scrolls up to say why.
-            .onChange(of: model.display.needsPhone || model.display.notStarted) { _, refused in
+            .onChange(of: model.display.needsPhone || model.display.notStarted || model.notice == .noReply) { _, refused in
                 if refused { withAnimation { proxy.scrollTo(Self.noticeID, anchor: .top) } }
             }
         }
@@ -134,8 +134,11 @@ struct WatchLiveView: View {
                                                  usesMiles: state.usesMiles), label: "speed")
                 }
 
-                if model.isReachable == false {
-                    WatchNote(symbol: WS.notReachable, text: "iPhone not reachable")
+                if let problem = model.display.finishProblem {
+                    WatchNote(symbol: WS.iPhone, text: problem.text)
+                }
+                if let notice = model.notice {
+                    WatchNote(symbol: WS.icon(for: notice), text: notice.text)
                 }
                 if state.controllable {
                     controls
