@@ -383,6 +383,21 @@ struct WatchBridgeTests {
         #expect(rig.sink.sent.last?.lastFinished == nil)
     }
 
+    /// Critic finding: Discard on the walk screen keeps the session for a
+    /// moment (`releaseSession: false`); the watch gets no summary for it.
+    @Test func aWalkDiscardedOnTheWalkScreen_goesOutIdle_withNoSummary() throws {
+        let rig = try rig()
+        try beginFree(rig)
+        rig.bridge.refresh()
+        rig.store.end(.discard, releaseSession: false)
+        #expect(rig.store.session != nil, "held, as the walk screen does")
+        rig.bridge.refresh()
+        let sent = try #require(rig.sink.sent.last)
+        #expect(sent.phase == .idle)
+        #expect(sent.summary == nil)
+        #expect(sent.lastFinished == nil)
+    }
+
     @Test func watchFinish_theReplyAndTheNextContextBothCarryTheSummary() async throws {
         let rig = try rig()
         let session = try beginFree(rig)

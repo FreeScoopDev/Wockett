@@ -200,6 +200,9 @@ final class WatchBridge {
             state.startDate = session.startTime
             state.distanceMeters = distance
             guard store.isWalkInProgress else {
+                // Held for the phone's summary. Ended with a summary only if
+                // it was saved: a discard on the walk screen is just over.
+                guard savedWalk(startingAt: session.startTime) != nil else { return .idle(usesMiles: miles) }
                 state.phase = .ended
                 state.summary = WatchWalkSummary(distanceMeters: distance, movingSeconds: elapsed)
                 return state
@@ -260,10 +263,13 @@ final class WatchBridge {
         guard let live = lastLive, let start = live.startDate else { return }
         lastLive = nil
         // An indoor walk reports its own save (`indoorWalkSaved`).
-        guard live.mode != .stationary,
-              let saved = store.historyStore?.sessions.first(where: { $0.date == start && !$0.isPetCreditEntry })
-        else { return }
+        guard live.mode != .stationary, let saved = savedWalk(startingAt: start) else { return }
         lastFinished = finished(saved)
+    }
+
+    /// The Walk History entry of the session that began then, if it was saved.
+    private func savedWalk(startingAt start: Date) -> WalkSession? {
+        store.historyStore?.sessions.first { $0.date == start && !$0.isPetCreditEntry }
     }
 
     /// A saved walk as the watch's summary shows it.
