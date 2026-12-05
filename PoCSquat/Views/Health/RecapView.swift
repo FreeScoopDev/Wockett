@@ -53,8 +53,9 @@ struct RecapCard: View {
         }
         .padding(22)
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        .background(Color.earthBg)
+        .background(Color.earthCard)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.earthStroke, lineWidth: 1))
         .environment(\.colorScheme, .dark)
     }
 
@@ -101,7 +102,7 @@ struct RecapCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(Color.earthCard, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Color.earthRaised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var pets: some View {
@@ -143,14 +144,19 @@ struct RecapCard: View {
 
 // MARK: Screen
 
+/// The rendered card, as the share sheet's item.
+struct RecapShareImage: Identifiable {
+    let id = UUID()
+    let image: UIImage
+}
+
 struct RecapView: View {
     @EnvironmentObject private var historyStore: WalkHistoryStore
     @EnvironmentObject private var petStore: PetStore
 
     @State private var year: Int?
     @State private var month: Int?
-    @State private var shareImage: UIImage?
-    @State private var showShare = false
+    @State private var shareImage: RecapShareImage?
 
     private let calendar = Calendar.current
     private var now: Date { Date() }
@@ -188,8 +194,7 @@ struct RecapView: View {
                             .foregroundColor(.earthMuted)
                             .fixedSize(horizontal: false, vertical: true)
                         WktPrimaryButton(title: "Share", symbol: .share) {
-                            shareImage = RecapCard.image(stats: stats, periodLabel: label)
-                            showShare = shareImage != nil
+                            shareImage = RecapCard.image(stats: stats, periodLabel: label).map(RecapShareImage.init)
                         }
                         .accessibilityLabel("Share \(label) as a picture")
                         .accessibilityIdentifier("recap.share")
@@ -204,9 +209,9 @@ struct RecapView: View {
         .accessibilityIdentifier("recap.root")
         .navigationTitle("Year in review")
         .navigationBarTitleDisplayMode(.large)
-        .sheet(isPresented: $showShare) {
-            if let shareImage { ActivityShareSheet(activityItems: [shareImage]) }
-        }
+        // `item:`, so the sheet is built with the image it was opened for.
+        // The image alone: no caption, no link.
+        .sheet(item: $shareImage) { ActivityShareSheet(activityItems: [$0.image]) }
     }
 
     // MARK: Period
