@@ -117,6 +117,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   field, so a 1.20 watch and this iPhone app (and the reverse) still read
   each other.
 - CI runs on Xcode 27.2 (GitHub's `xcode-27` image), and both Xcode Cloud workflows are pinned to Xcode 27.2 with it. From April 2027 Apple accepts only uploads built with the iOS 27 SDK (ITMS-90725). CI and the release build move together so the tests keep checking the toolchain that ships.
+- The watch app's privacy manifest now lists the reason for reading the app's own settings store (CA92.1) beside the shared one. Since this version the watch remembers which finished-activity summary it has already shown there, so the manifest has to say so. Found by the release check.
 
 ## [1.20] - 2026-11-24
 
