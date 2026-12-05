@@ -80,9 +80,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   saved, so the watch can show its summary, and that the watch keeps two
   start times in its own settings so a summary appears only once. The Photos
   row names the Year in review card beside the walk card for Save Image.
-  Nothing leaves your own devices, so the App Store privacy answers are
-  unchanged; the policy has to say what the app does before the version
-  ships.
+  Nothing in these additions leaves your own devices, so they change no
+  App Store privacy answer (the one answer to check for this version is
+  Device ID, under Fixed); the policy has to say what the app does before
+  the version ships.
 
 ### Fixed
 - Apple Watch: finishing from the watch no longer saves the activity and then
@@ -102,6 +103,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Apple Watch: when the iPhone cannot save on Finish, the watch says
   "Couldn't save. Finish on your iPhone." instead of only "Paused". Nothing
   is discarded.
+- The app's privacy manifest no longer declares a Device ID. Versions 1.14
+  and 1.15 wrote a per-install ID on each challenge entry; since 1.16 every
+  entry carries the same placeholder instead, so the app sends no device
+  identifier, and the manifest should not say it does. The App Store privacy
+  answers need the same change if they still list Device ID.
 
 ### Internal
 - Website (wockett.app): the help page is now made by `scripts/help_page.py` from one file, `Help/HelpGuide.json`, instead of being written by hand. The hand-written page once sat three versions behind the app; a structured file can be drafted, checked and later bundled by the app for in-app help. `--check` runs in the `Staff dashboard tests` job, so a page that disagrees with the file fails CI. The visible text, every id, link and screenshot are unchanged (compared by script). Readers gain a search field that filters articles, tips and questions as you type (inline script, nothing sent or stored, hidden without JavaScript), a "Still stuck?" email link under every article and answer with its title as the subject, "New in 1.20" on the Apple Watch articles, and FAQ structured data for search engines.
