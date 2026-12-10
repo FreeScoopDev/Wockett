@@ -71,7 +71,8 @@ final class RaceSyncCoordinator {
         return coordinator
     }()
 
-    /// Races per background wake. Each is up to four CloudKit calls and one
+    /// Races per background wake. Each is up to four CloudKit calls, one
+    /// more for a started race's pokes (`RacePokeService.receive`), and one
     /// Health query; three fit the wake's time budget with room to spare.
     static let maxRacesPerWake = 3
     /// A screen may refresh every race this phone is in.
@@ -97,6 +98,11 @@ final class RaceSyncCoordinator {
     /// Races R6: pokes, received on every sync of a started race this phone
     /// races in (`RacePokeService.receive`). Nil: no pokes.
     var pokes: RacePokeService?
+    /// Told of every race view built and every race let go (nil), with
+    /// whether my steps were read this sync and `now`: the watch's race (R7).
+    var onRaceView: ((String, RaceSyncView?, _ myStepsRead: Bool, Date) -> Void)?
+    /// Told when `forgetAll` drops every race (community data deletion).
+    var onForgetAll: (() -> Void)?
     private let clock: () -> Date
 
     /// The sync running for each race, with a token so a finished sync
@@ -309,15 +315,23 @@ final class RaceSyncCoordinator {
             }
             guard joined else {
                 let entries = try await service.fetchEntries(for: race, now: now)
-                return .notJoined(view(race, entries, now: now))
+                let result = view(race, entries, now: now)
+                tellWatch(result, myStepsRead: true, token: token, now: now)
+                return .notJoined(result)
             }
             let info = RaceSyncInfo(race)
             memory.update(name, info: info) { $0.lastAttempt = now }
 
             if now < race.startDate {
+                // A race joined before this version (or on another phone)
+                // gets its poke state here, so its first read after the
+                // start pings what is there.
+                pokes?.didJoin(raceRecordName: name)
                 await scheduleReminders(name, info: info, iFinished: false, now: now)
                 let entries = try await service.fetchEntries(for: race, now: now)
-                return .upcoming(view(race, entries, now: now))
+                let result = view(race, entries, now: now)
+                tellWatch(result, myStepsRead: true, token: token, now: now)
+                return .upcoming(result)
             }
 
             // Health is unreadable while the phone is locked, which is when
@@ -349,6 +363,8 @@ final class RaceSyncCoordinator {
             var result = view(race, entries, now: now)
             result.myTally = tally
             try checkCurrent(name, token)
+            // Before `record`, so a looked-at (quiet) sync still updates the watch.
+            tellWatch(result, myStepsRead: tally != nil, token: token, now: now)
             await record(result, info: info, myStepsRead: tally != nil, token: token, now: now)
             if let pokes, isCurrent(name, token) {
                 await pokes.receive(result, quiet: isLookedAt(raceRecordName: name),
@@ -373,11 +389,23 @@ final class RaceSyncCoordinator {
                                                       isMine: service.isMine))
     }
 
+    /// Hands a built view to `onRaceView` (the watch's race, R7), only while
+    /// the sync is still the race's own: a cancelled or replaced one tells
+    /// the watch nothing. Quiet (looked-at) syncs still tell it.
+    private func tellWatch(_ view: RaceSyncView, myStepsRead: Bool, token: UUID, now: Date) {
+        let name = view.race.recordName
+        guard isCurrent(name, token) else { return }
+        onRaceView?(name, view, myStepsRead, now)
+    }
+
     /// Compares with the last standings, stores the new ones, pings, and
     /// lets the race go once its result is final. The decision and the
     /// store happen together, before any await, so a sync running after this
-    /// one compares with what this one saw (never a second ping for it);
-    /// after each await it goes on only while it is still the race's sync.
+    /// one compares with what this one saw (never a second ping for it).
+    /// Once stored, every decided ping goes out even if the sync is
+    /// cancelled meanwhile (the stored standings already count them as
+    /// told); only the reminders and letting a final race go wait for it
+    /// still being the race's sync.
     ///
     /// `myStepsRead` false (Health unreadable, nothing uploaded): my row in
     /// the cloud is stale and my real total is usually higher, so places
@@ -413,8 +441,11 @@ final class RaceSyncCoordinator {
             let message = RacePingCopy.message(for: ping, info: info, names: names)
             await notifications.schedule(.race(ping.notice, name), title: message.title, body: message.body,
                                          trigger: nil, userInfo: [RaceNotifications.raceRecordNameKey: name])
-            guard isCurrent(name, token) else { return }
         }
+        // A sync cancelled or replaced while pinging leaves the rest to the
+        // race's next sync, which schedules the reminders again (every
+        // `record` does) and lets a final race go.
+        guard isCurrent(name, token) else { return }
         if current.isFinal {
             finish(name, done: true)
         } else {
@@ -479,13 +510,15 @@ final class RaceSyncCoordinator {
         var done = memory.done
         done.remove(race.recordName)
         memory.done = done
+        pokes?.didJoin(raceRecordName: race.recordName)
         await scheduleReminders(race.recordName, info: info, iFinished: false, now: now)
     }
 
     /// After leaving or cancelling: its scheduled pings, standings and mute go.
+    /// Pokes first: they read the sent pokes `finish` would forget.
     func didLeave(raceRecordName name: String) {
-        finish(name, done: false)
         pokes?.didLeave(raceRecordName: name)
+        finish(name, done: false)
     }
 
     func isMuted(raceRecordName name: String) -> Bool { settings.isMuted(raceRecordName: name) }
@@ -522,15 +555,18 @@ final class RaceSyncCoordinator {
         Set(memory.records.keys).union(service.joinedRaceNames).forEach(cancelScheduled)
         memory.removeAll()
         settings.clearMutes()
+        onForgetAll?()
     }
 
     /// The race is over for this phone (final, vanished, left): scheduled
-    /// pings, standings and mute go. `done` keeps a joined race from being
+    /// pings, standings, mute and its poke state (with "Mute pokes") go. `done` keeps a joined race from being
     /// synced again, which is what makes "result final" ping once.
     private func finish(_ name: String, done: Bool) {
+        onRaceView?(name, nil, true, clock())
         cancelScheduled(name)
         memory.forget(name)
         settings.setMuted(false, raceRecordName: name)
+        pokes?.forget(raceRecordName: name)
         if done {
             var all = memory.done
             all.insert(name)

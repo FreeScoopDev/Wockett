@@ -24,7 +24,17 @@ final class FakeNotificationCenter: NotificationCentering {
         if grant { status = options.contains(.provisional) ? .provisional : .authorized }
         return grant
     }
+    /// When set, the next `add` opens `addReached` and waits for `addHold`
+    /// before it adds (once: the hold is used up).
+    var addHold: TestGate?
+    var addReached: TestGate?
+
     func add(_ request: UNNotificationRequest) async throws {
+        if let hold = addHold {
+            addHold = nil
+            await addReached?.open()
+            await hold.wait()
+        }
         if let addError { throw addError }
         added.append(request)
     }

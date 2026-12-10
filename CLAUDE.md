@@ -409,6 +409,29 @@ way unless there's a strong reason; adding the first one is a real decision.
   `wkt_racePokesMuted_v1`. `didLeave` deletes my sent pokes (remembered +
   queried); Delete my community data has a `racePokes` kind and calls
   `pokes?.forgetAll()`. The staff dashboard doesn't list pokes yet.
+  R7 (feat/races-watch) puts the race that matters on the watch:
+  `RaceSyncCoordinator.onRaceView` (set at launch) hands every race view,
+  and every race it lets go through `finish` (nil), with whether my steps
+  were read, to `RaceWatchFeed`, which keeps one `WatchRaceSummary` per
+  joined race in standard defaults; `forgetAll` (data deletion) calls
+  `onForgetAll` instead, which empties the feed. With Health unreadable
+  (locked) a stored summary is kept with its real `computedAt` (an ended
+  race still goes), and a sync that changed nothing keeps the stored
+  summary until it is 30 minutes old (`unchangedRefreshAge`);
+  `RaceWatchPick.choose` takes the running race with the nearest deadline,
+  else the upcoming one starting soonest, judged by the dates at `now`.
+  The summary rides `WatchGlanceSnapshot.race` (optional; the snapshot's
+  decoder drops a race it cannot read rather than the whole glance) through
+  the unchanged send policy. `WatchRaceDisplay` (WatchGlance.swift, pure)
+  decides what the Race complication (`WockettWatchWidgets/
+  RaceComplication.swift`, its own `RaceProvider` so the Steps and Pets
+  timelines are untouched) and the Watch app's Race row
+  (`WockettWatch/WatchRaceRow.swift`, below Start; the complication's
+  `wockettwatch://race` link scrolls to it) show: stale after 3 h, "=2nd"
+  on a tie, "As of" wording, never live steps. Seed on simulators with
+  `notifyutil -p wkt.phone.glance.race` (also `racetie`, `racestale`,
+  `racesoon`, `norace`); `notifyutil -p wkt.watch.race` on the watch
+  scrolls to the Race row as the complication's tap does.
 - **The website's help page is generated.** Edit `Help/HelpGuide.json` (copy, ids,
   screenshots, What's new), run `python3 scripts/help_page.py`, and commit both;
   never hand-edit `docs/help.html`. `--check` fails if they disagree, and runs in

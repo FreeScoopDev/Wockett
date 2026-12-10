@@ -12,8 +12,8 @@ import Observation
 
 // CloudKit schema (cloudkit/schema.ckdb; Joe deploys it to Production).
 //
-// Record type: "RacePoke"        grants as RaceEntry; queryable: raceRecordName, ___createdBy;
-//                                sortable: ___createTime (newest first)
+// Record type: "RacePoke"        grants as RaceEntry; queryable: raceRecordName, toEntryRecordName,
+//                                ___createdBy; sortable: ___createTime (newest first)
 //   raceRecordName     String    the Race's record name
 //   toEntryRecordName  String    the receiving racer's RaceEntry record name
 //   kind               String    a `RacePokeKind` code
@@ -112,6 +112,10 @@ enum RacePokeRules {
     static let maxPerDay = 3
     /// The most poke records one read takes (the newest).
     static let maxRead = 200
+    /// A poke not yet handled still counts as new when made up to this long
+    /// before the newest handled one: CloudKit's query index can show a
+    /// poke later than one made after it.
+    static let lateWindow: TimeInterval = 5 * 60
     /// How long a poke marks its sender on the track.
     static let markFor: TimeInterval = 24 * 3_600
     /// Pokes the track's activity strip shows.
@@ -260,6 +264,10 @@ protocol RacePokeStore: AnyObject {
     func save(_ record: CKRecord) async throws -> RaceStoredRecord
     /// The race's pokes, newest first, at most `RacePokeRules.maxRead`.
     func pokes(raceRecordName: String) async throws -> [RaceStoredRecord]
+    /// The race's pokes to these entries (mine), newest first, at most
+    /// `RacePokeRules.maxRead`: filtered in the query, so pokes to other
+    /// racers can't push mine out of the read.
+    func pokes(raceRecordName: String, to entryRecordNames: [String]) async throws -> [RaceStoredRecord]
     /// Deleting a record that is already gone is not an error.
     func delete(recordName: String) async throws
 }
@@ -274,8 +282,16 @@ final class CloudKitRacePokeStore: RacePokeStore {
     }
 
     func pokes(raceRecordName: String) async throws -> [RaceStoredRecord] {
-        let query = CKQuery(recordType: RacePoke.recordType,
-                            predicate: NSPredicate(format: "raceRecordName == %@", raceRecordName))
+        try await newest(NSPredicate(format: "raceRecordName == %@", raceRecordName))
+    }
+
+    func pokes(raceRecordName: String, to entryRecordNames: [String]) async throws -> [RaceStoredRecord] {
+        try await newest(NSPredicate(format: "raceRecordName == %@ AND toEntryRecordName IN %@", raceRecordName,
+                                     entryRecordNames))
+    }
+
+    private func newest(_ predicate: NSPredicate) async throws -> [RaceStoredRecord] {
+        let query = CKQuery(recordType: RacePoke.recordType, predicate: predicate)
         query.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         let limit = RacePokeRules.maxRead
         var found: [CKRecord] = []
@@ -327,11 +343,23 @@ final class InMemoryRacePokeStore: RacePokeStore {
     }
 
     func pokes(raceRecordName: String) async throws -> [RaceStoredRecord] {
+        try newest { $0["raceRecordName"] as? String == raceRecordName }
+    }
+
+    /// Honours the receiver filter as the CloudKit query does.
+    func pokes(raceRecordName: String, to entryRecordNames: [String]) async throws -> [RaceStoredRecord] {
+        try newest { record in
+            record["raceRecordName"] as? String == raceRecordName
+                && (record["toEntryRecordName"] as? String).map(entryRecordNames.contains) == true
+        }
+    }
+
+    private func newest(_ matches: (CKRecord) -> Bool) throws -> [RaceStoredRecord] {
         if let failure { throw failure }
         return Array(records.values
-            .filter { $0.record.recordType == RacePoke.recordType
-                && $0.record["raceRecordName"] as? String == raceRecordName }
-            .sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
+            .filter { $0.record.recordType == RacePoke.recordType && matches($0.record) }
+            .sorted { ($0.createdAt ?? .distantPast, $0.record.recordID.recordName)
+                > ($1.createdAt ?? .distantPast, $1.record.recordID.recordName) }
             .prefix(RacePokeRules.maxRead))
     }
 
@@ -363,13 +391,20 @@ struct RacePokeSent: Codable, Equatable {
 
 /// Per race, on this phone only (nothing here is uploaded).
 struct RacePokeRaceState: Codable, Equatable {
-    /// False until the first read: that one pings nothing (just joined, a
-    /// reinstall, after data deletion), it only marks what is there as handled.
+    /// False until the race's first read, which then pings nothing and only
+    /// marks what is there as handled. Joining on this phone (and any sync
+    /// before the start) makes the state already checked with nothing
+    /// handled (`didJoin`), so the first read after the start pings what is
+    /// there; only a joined race with no state here (a reinstall, after data
+    /// deletion) gets the quiet first read.
     var checked = false
-    /// The newest handled poke's server date, and the pokes made at that
-    /// exact date (so a tie is neither lost nor pinged twice).
+    /// The newest handled poke's server date.
     var lastHandled: Date?
-    var handledAtLast: [String] = []
+    /// The handled pokes still in the read window, by record name. A poke
+    /// not in it is new when made after `lastHandled` minus
+    /// `RacePokeRules.lateWindow`, so one that shows up late, or at the same
+    /// date as a handled one, pings once and never twice.
+    var handled: [String] = []
     /// What the track shows, newest first.
     var recent: [RacePokeActivity] = []
     var sent: [RacePokeSent] = []
@@ -490,6 +525,15 @@ final class RacePokeService {
 
     // MARK: Receive
 
+    /// Joined on this phone, or synced before the start: the race's poke
+    /// state exists, already checked with nothing handled, so its first read
+    /// after the start pings the pokes it finds. Never touches a state that
+    /// exists.
+    func didJoin(raceRecordName name: String) {
+        guard states[name] == nil else { return }
+        states[name] = RacePokeRaceState(checked: true)
+    }
+
     /// One sync's pokes for `view`'s race: fetched (never for a final race,
     /// nor before the start, nor when this account isn't racing in it),
     /// read through `RacePokeRules.accepted`, shown on the track, and the
@@ -507,21 +551,23 @@ final class RacePokeService {
             forget(raceRecordName: name)
             return
         }
-        guard now >= race.startDate,
-              view.entries.contains(where: { isMine($0) && !$0.hasLeft }) else { return }
-        guard let stored = try? await store.pokes(raceRecordName: name), stillCurrent() else { return }
+        let mine = view.entries.filter { isMine($0) && !$0.hasLeft }.map(\.id.recordName)
+        guard now >= race.startDate, !mine.isEmpty else { return }
+        guard let stored = try? await store.pokes(raceRecordName: name, to: mine), stillCurrent() else { return }
         let accepted = RacePokeRules.accepted(stored.compactMap(RacePoke.init(stored:)), race: race,
                                               entries: view.entries, isMine: isMine)
         var state = states[name] ?? RacePokeRaceState()
+        let handled = Set(state.handled)
+        let floor = state.lastHandled?.addingTimeInterval(-RacePokeRules.lateWindow)
         let fresh = accepted.filter { received in
-            guard let last = state.lastHandled else { return true }
-            return received.createdAt > last
-                || (received.createdAt == last && !state.handledAtLast.contains(received.poke.recordName))
+            !handled.contains(received.poke.recordName) && floor.map { received.createdAt > $0 } != false
         }
         let firstRead = !state.checked
-        if let newest = fresh.map(\.createdAt).max() {
-            let atNewest = fresh.filter { $0.createdAt == newest }.map(\.poke.recordName)
-            state.handledAtLast = (newest == state.lastHandled ? state.handledAtLast : []) + atNewest
+        // Bounded by the read: a handled poke that left the window is older
+        // than everything read, so below the floor from then on.
+        let read = Set(stored.map(\.record.recordID.recordName))
+        state.handled = handled.union(fresh.map(\.poke.recordName)).intersection(read).sorted()
+        if let newest = fresh.map(\.createdAt).max(), newest > state.lastHandled ?? .distantPast {
             state.lastHandled = newest
         }
         state.checked = true

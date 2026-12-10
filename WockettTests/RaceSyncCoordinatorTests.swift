@@ -611,6 +611,37 @@ struct RaceSyncCoordinatorTests {
         #expect(added(h, .passed).isEmpty, "no ping after the limit")
         #expect(h.coordinator.memory.record("raceA")?.snapshot == seen)
     }
+
+    /// Cancelled and replaced while its first ping is being added: the
+    /// standings are stored already (counting both pings as told), so both
+    /// still go out, once each, and the replacing sync adds no copy and
+    /// schedules the reminders the cancelled one skipped.
+    @Test func aSyncCancelledWhilePingingStillSendsEveryDecidedPingOnce() async throws {
+        let h = harness()
+        let race = try joinedRunningRace(h, others: [other("_sam", in: try makeRace("raceA", startIn: -12 * hour),
+                                                           steps: 1_000)])
+        mySteps(h, race, 5_000)
+        await h.coordinator.syncAll(trigger: .refreshTask)
+        // Sam finishes past me: "someone finished", then "passed".
+        setSam(h, race, steps: 20_000, finishedAt: now.addingTimeInterval(-hour))
+
+        let hold = TestGate()
+        let reached = TestGate()
+        h.center.addHold = hold
+        h.center.addReached = reached
+        let coordinator = h.coordinator
+        let later = now.addingTimeInterval(hour)
+        let pass = Task { await coordinator.syncRace(named: "raceA", now: later) }
+        await reached.wait()
+        pass.cancel()
+        let endingSoonBefore = added(h, .endingSoon).count
+        _ = await coordinator.syncRace(named: "raceA", now: later.addingTimeInterval(60))
+        #expect(added(h, .endingSoon).count == endingSoonBefore + 1, "the replacing sync schedules the reminders")
+        hold.open()
+        _ = await pass.value
+        #expect(added(h, .finisher).count == 1)
+        #expect(added(h, .passed).count == 1)
+    }
 }
 
 /// Opens once; everyone waiting resumes then (no polling).

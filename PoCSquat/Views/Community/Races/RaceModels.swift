@@ -150,6 +150,8 @@ final class RaceTrackModel {
     private(set) var isMuted = false
 
     @ObservationIgnored let env: RaceEnvironment
+    /// This screen has told the coordinator it is looking (`appeared`).
+    @ObservationIgnored private var looking = false
 
     init(recordName: String, env: RaceEnvironment, race: Race? = nil) {
         self.recordName = recordName
@@ -260,12 +262,19 @@ final class RaceTrackModel {
 
     /// The track screen is on screen: no sync of this race pings (any
     /// caller: the list, a background wake, coming to the front).
+    /// SwiftUI can call `onAppear` twice with no `onDisappear` between:
+    /// this screen counts as one look, begun once.
     func appeared() {
+        guard !looking else { return }
+        looking = true
         env.coordinator.beginLooking(raceRecordName: recordName)
     }
 
-    /// The track screen went away: its race pings again.
+    /// The track screen went away: its race pings again. Ends only a look
+    /// this screen began.
     func disappeared() {
+        guard looking else { return }
+        looking = false
         env.coordinator.endLooking(raceRecordName: recordName)
     }
 

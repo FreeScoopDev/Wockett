@@ -13,6 +13,8 @@ struct RacePokeStrip: View {
     let raceRecordName: String
     let rows: [RaceRacerRow]
     let now: Date
+    /// The poke's emoji grows with the text size.
+    @ScaledMetric(relativeTo: .body) private var emojiSize: CGFloat = 20
 
     private var lines: [(activity: RacePokeActivity, row: RaceRacerRow)] {
         pokes.recent(raceRecordName: raceRecordName).compactMap { activity in
@@ -31,7 +33,7 @@ struct RacePokeStrip: View {
                         if index > 0 { WktDivider() }
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(line.activity.kind.emoji)
-                                .font(.system(size: 20)) // the poke's emoji (data)
+                                .font(.system(size: emojiSize)) // the poke's emoji (data)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(RacePokeCopy.line(name: line.row.shownName, kind: line.activity.kind))
@@ -114,6 +116,10 @@ struct RacePokePicker: View {
     @State private var sending: RacePokeKind?
     @State private var sent: RacePokeKind?
     @State private var failure: String?
+    /// The emoji grow with the text size.
+    @ScaledMetric(relativeTo: .title3) private var racerEmojiSize: CGFloat = 26
+    @ScaledMetric(relativeTo: .title3) private var racerCircle: CGFloat = 48
+    @ScaledMetric(relativeTo: .body) private var pokeEmojiSize: CGFloat = 28
 
     private var left: Int {
         max(0, RacePokeRules.maxPerDay - pokes.sentToday(race: race, to: target.id, now: now()))
@@ -125,8 +131,8 @@ struct RacePokePicker: View {
                 VStack(alignment: .leading, spacing: WktSpacing.betweenSections) {
                     HStack(spacing: 12) {
                         Text(target.emoji)
-                            .font(.system(size: 26)) // the racer's emoji (data)
-                            .frame(width: 48, height: 48)
+                            .font(.system(size: racerEmojiSize)) // the racer's emoji (data)
+                            .frame(width: racerCircle, height: racerCircle)
                             .background(Color.earthRaised, in: Circle())
                             .accessibilityHidden(true)
                         Text("Send \(target.shownName) a poke")
@@ -183,7 +189,7 @@ struct RacePokePicker: View {
         } label: {
             HStack(spacing: 14) {
                 Text(kind.emoji)
-                    .font(.system(size: 28)) // the poke's emoji (data)
+                    .font(.system(size: pokeEmojiSize)) // the poke's emoji (data)
                     .accessibilityHidden(true)
                 Text(kind.phrase)
                     .font(.wktRowTitle)

@@ -798,8 +798,9 @@ struct RaceModelsTests {
         #expect(stored.places[stored.myKey ?? ""] == 2, "the standings are still stored")
 
         // A second screen of the same race goes away: the first is still up.
-        model.appeared()
-        model.disappeared()
+        let second = RaceTrackModel(recordName: race.recordName, env: h.env)
+        second.appeared()
+        second.disappeared()
         setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 2_000)
         await RacesListModel(env: h.env).load()
         setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 9_500)
@@ -813,6 +814,26 @@ struct RaceModelsTests {
         setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 9_800)
         await RacesListModel(env: h.env).load()
         #expect(pings(h, .passed, race.recordName).count == 1)
+    }
+
+    /// SwiftUI can call `onAppear` twice with no `onDisappear` between: one
+    /// disappearance still ends the look, and one with no appearance does nothing.
+    @Test func aScreenAppearingTwiceIsLookedAtUntilItGoesOnce() {
+        let h = harness()
+        let name = "raceTwice"
+        let model = RaceTrackModel(recordName: name, env: h.env)
+        model.disappeared()
+        #expect(!h.coordinator.isLookedAt(raceRecordName: name))
+        h.coordinator.beginLooking(raceRecordName: name)
+        model.disappeared()
+        #expect(h.coordinator.isLookedAt(raceRecordName: name), "a disappearance it never began ends nothing")
+        h.coordinator.endLooking(raceRecordName: name)
+
+        model.appeared()
+        model.appeared()
+        #expect(h.coordinator.isLookedAt(raceRecordName: name))
+        model.disappeared()
+        #expect(!h.coordinator.isLookedAt(raceRecordName: name))
     }
 
     @Test func aRaceScreenLeftUpInTheBackgroundPingsAgain() async throws {

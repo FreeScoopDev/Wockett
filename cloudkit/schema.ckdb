@@ -303,7 +303,7 @@ DEFINE SCHEMA
         "___recordID"   REFERENCE,
         kind            STRING,
         raceRecordName  STRING QUERYABLE,
-        toEntryRecordName STRING,
+        toEntryRecordName STRING QUERYABLE,
         GRANT READ, WRITE TO Moderator,
         GRANT WRITE TO "_creator",
         GRANT CREATE TO "_icloud",

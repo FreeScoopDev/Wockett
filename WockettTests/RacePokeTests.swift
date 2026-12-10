@@ -254,10 +254,17 @@ struct RacePokeTests {
     private final class CountingPokeStore: RacePokeStore {
         let inner = InMemoryRacePokeStore(account: "_me")
         var reads = 0
+        /// Called during a receiver's read, before it returns.
+        var onReceiveRead: (() -> Void)?
         func save(_ record: CKRecord) async throws -> RaceStoredRecord { try await inner.save(record) }
         func pokes(raceRecordName: String) async throws -> [RaceStoredRecord] {
             reads += 1
             return try await inner.pokes(raceRecordName: raceRecordName)
+        }
+        func pokes(raceRecordName: String, to entryRecordNames: [String]) async throws -> [RaceStoredRecord] {
+            reads += 1
+            onReceiveRead?()
+            return try await inner.pokes(raceRecordName: raceRecordName, to: entryRecordNames)
         }
         func delete(recordName: String) async throws { try await inner.delete(recordName: recordName) }
     }
@@ -304,7 +311,7 @@ struct RacePokeTests {
                        defaults: defaults, race: race)
     }
 
-    @Test("The first sync pings nothing; later pokes ping once, collapsed, and show on the track")
+    @Test("With no poke state (reinstall, data deletion) the first sync pings nothing; later pokes ping once, collapsed, and show on the track")
     func receivePingsNewPokesOnce() async throws {
         let h = try harness(labels: ["_a": "Sam from work"])
         h.insert("old", from: "_a", at: now.addingTimeInterval(-5 * hour))
@@ -382,6 +389,141 @@ struct RacePokeTests {
         await h.pokes.receive(view(h.race, left), quiet: false, racePingsAllowed: true, labelFor: { _ in nil },
                               notifications: notifications, stillCurrent: { true }, now: now)
         #expect(h.store.reads == 0, "left")
+    }
+
+    @Test("Joined before the start: a poke made before my first sync after the start pings at that sync")
+    func joinedBeforeStartPingsFirstPoke() async throws {
+        // Joined on this phone (`didJoin`) before the start.
+        let race = try makeRace(startedAgo: -hour)
+        let joined = try harness(race: race)
+        await joined.coordinator.didJoin(race, now: now)
+        joined.insert("early", from: "_a", at: now.addingTimeInterval(2 * hour))
+        _ = await joined.coordinator.syncRace(named: "raceA", now: now.addingTimeInterval(3 * hour))
+        #expect(joined.pokePings.count == 1, "joined: the first read after the start pings")
+        _ = await joined.coordinator.syncRace(named: "raceA", now: now.addingTimeInterval(4 * hour))
+        #expect(joined.pokePings.count == 1, "and never again")
+
+        // Joined elsewhere (or before this version): a sync before the start
+        // makes the state, as joining does.
+        let synced = try harness(race: race)
+        _ = await synced.coordinator.syncRace(named: "raceA", now: now)
+        #expect(synced.store.reads == 0, "nothing read before the start")
+        synced.insert("early", from: "_a", at: now.addingTimeInterval(2 * hour))
+        _ = await synced.coordinator.syncRace(named: "raceA", now: now.addingTimeInterval(3 * hour))
+        #expect(synced.pokePings.count == 1, "synced before the start: the first read after it pings")
+    }
+
+    @Test("A poke that shows up late, made before one already handled, pings once; one far older does not")
+    func outOfOrderVisibility() async throws {
+        let h = try harness()
+        _ = await h.coordinator.syncRace(named: "raceA", now: now)
+        h.insert("later", from: "_a", at: now.addingTimeInterval(-10 * 60))
+        _ = await h.coordinator.syncRace(named: "raceA", now: now)
+        #expect(h.pokePings.count == 1)
+        // Made 2 minutes before "later", visible only now.
+        h.insert("earlier", from: "_b", kind: "fire", at: now.addingTimeInterval(-12 * 60))
+        _ = await h.coordinator.syncRace(named: "raceA", now: now)
+        #expect(h.pokePings.count == 2, "the late one pings")
+        #expect(h.pokePings.last?.content.body == "Gen_b poked you: 🔥 You're on fire", "only the late one")
+        _ = await h.coordinator.syncRace(named: "raceA", now: now)
+        #expect(h.pokePings.count == 2, "no double ping")
+        // Older than the late window before the newest handled poke: not new.
+        h.insert("stale", from: "_b", at: now.addingTimeInterval(-40 * 60))
+        _ = await h.coordinator.syncRace(named: "raceA", now: now)
+        #expect(h.pokePings.count == 2)
+    }
+
+    @Test("Two pokes made at the same instant, one visible later: each pings once")
+    func sameTimestamp() async throws {
+        let h = try harness()
+        _ = await h.coordinator.syncRace(named: "raceA", now: now)
+        let instant = now.addingTimeInterval(-15 * 60)
+        h.insert("t1", from: "_a", at: instant)
+        _ = await h.coordinator.syncRace(named: "raceA", now: now)
+        #expect(h.pokePings.count == 1)
+        h.insert("t2", from: "_b", kind: "turtle", at: instant)
+        _ = await h.coordinator.syncRace(named: "raceA", now: now)
+        #expect(h.pokePings.count == 2, "the tie is not lost")
+        #expect(h.pokePings.last?.content.body == "Gen_b poked you: 🐢 Too slow!")
+        _ = await h.coordinator.syncRace(named: "raceA", now: now)
+        #expect(h.pokePings.count == 2, "nor pinged twice")
+        #expect(Set(h.pokes.states["raceA"]?.handled ?? []) == ["t1", "t2"])
+    }
+
+    @Test("Pokes to other racers can't push mine out of the newest-200 read")
+    func receiverFilteredRead() async throws {
+        let h = try harness()
+        _ = await h.coordinator.syncRace(named: "raceA", now: now)
+        h.insert("mine", from: "_a", at: now.addingTimeInterval(-2 * hour))
+        for index in 0..<(RacePokeRules.maxRead + 20) {
+            h.insert("junk-\(index)", from: "_b", at: now.addingTimeInterval(-Double(index)), to: "entry-_a")
+        }
+        _ = await h.coordinator.syncRace(named: "raceA", now: now)
+        #expect(h.pokePings.count == 1)
+        #expect(h.pokes.recent(raceRecordName: "raceA").map(\.recordName) == ["mine"])
+    }
+
+    @Test("A race that vanishes, or that I'm no longer in, takes its poke state and \"Mute pokes\" with it")
+    func finishForgetsPokes() async throws {
+        let vanished = try harness()
+        _ = await vanished.coordinator.syncRace(named: "raceA", now: now)
+        vanished.pokes.setMuted(true, raceRecordName: "raceA")
+        #expect(vanished.pokes.states["raceA"] != nil)
+        vanished.service.races["raceA"] = nil
+        let gone = await vanished.coordinator.syncRace(named: "raceA", now: now)
+        guard case .vanished = gone else {
+            Issue.record("expected vanished, got \(gone)")
+            return
+        }
+        #expect(vanished.pokes.states["raceA"] == nil)
+        #expect(!vanished.pokes.isMuted(raceRecordName: "raceA"))
+
+        let notRacing = try harness()
+        _ = await notRacing.coordinator.syncRace(named: "raceA", now: now)
+        notRacing.pokes.setMuted(true, raceRecordName: "raceA")
+        notRacing.service.entries["raceA"]?.removeAll { $0.account == "_me" }
+        let out = await notRacing.coordinator.syncRace(named: "raceA", now: now)
+        guard case .notRacing = out else {
+            Issue.record("expected notRacing, got \(out)")
+            return
+        }
+        #expect(notRacing.pokes.states["raceA"] == nil)
+        #expect(!notRacing.pokes.isMuted(raceRecordName: "raceA"))
+    }
+
+    @Test("A sync cancelled while reading pokes pings nothing and leaves the handled state as it was")
+    func cancelledDuringPokeRead() async throws {
+        let h = try harness()
+        _ = await h.coordinator.syncRace(named: "raceA", now: now)
+        let before = h.pokes.states["raceA"]
+        h.insert("p", from: "_a", at: now.addingTimeInterval(-hour))
+        var sync: Task<RaceSyncResult, Never>?
+        h.store.onReceiveRead = { sync?.cancel() }
+        sync = Task { await h.coordinator.syncRace(named: "raceA", now: self.now) }
+        _ = await sync?.value
+        #expect(h.store.reads == 2, "the cancelled sync did read")
+        #expect(h.pokePings.isEmpty)
+        #expect(h.pokes.states["raceA"] == before)
+
+        h.store.onReceiveRead = nil
+        _ = await h.coordinator.syncRace(named: "raceA", now: now)
+        #expect(h.pokePings.count == 1, "the next sync pings it")
+    }
+
+    @Test("A sync cancelled before the pokes step never reads them")
+    func cancelledBeforePokes() async throws {
+        let h = try harness()
+        _ = await h.coordinator.syncRace(named: "raceA", now: now)
+        let before = h.pokes.states["raceA"]
+        h.insert("p", from: "_a", at: now.addingTimeInterval(-hour))
+        var sync: Task<RaceSyncResult, Never>?
+        // The watch hook runs just before `record`: cancel there.
+        h.coordinator.onRaceView = { _, view, _, _ in if view != nil { sync?.cancel() } }
+        sync = Task { await h.coordinator.syncRace(named: "raceA", now: self.now) }
+        _ = await sync?.value
+        #expect(h.store.reads == 1, "only the first sync read pokes")
+        #expect(h.pokePings.isEmpty)
+        #expect(h.pokes.states["raceA"] == before)
     }
 
     // MARK: Cleanup
