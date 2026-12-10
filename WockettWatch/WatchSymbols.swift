@@ -17,6 +17,8 @@ enum WS {
     static let steps = "shoeprints.fill"
     static let pets = "pawprint.fill"
     static let start = "play.fill"
+    /// The Race complication and the app's Race row (feat/races-watch).
+    static let race = "flag.checkered"
 
     /// A link notice's icon: the crossed-out phone only when it is out of reach.
     static func icon(for notice: WatchLinkNotice) -> String {
