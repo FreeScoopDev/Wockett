@@ -97,8 +97,7 @@ struct RaceResultView: View {
                     if let race = model.race, let standings = model.standings, let result = model.result {
                         hero(result, race: race, standings: standings)
                         if let failure = model.failure {
-                            Text(failure).font(.wktLabel).foregroundColor(.earthOrange)
-                                .fixedSize(horizontal: false, vertical: true)
+                            RaceNotice(symbol: .cloudError, tint: .earthOrange, text: failure)
                         }
                         if !result.podium.isEmpty {
                             podiumSection(result)
@@ -148,11 +147,7 @@ struct RaceResultView: View {
     private func hero(_ result: RaceResult, race: Race, standings: RaceStandings) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Text(race.emoji)
-                    .font(.system(size: 26)) // the race's emoji (data)
-                    .frame(width: 48, height: 48)
-                    .background(Color.earthGreen.opacity(0.16), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .accessibilityHidden(true)
+                RaceEmojiTile(emoji: race.emoji)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(race.title)
                         .font(.wktRowTitle)
@@ -251,8 +246,9 @@ struct RaceResultView: View {
                     Text(racer.name)
                         .font(.wktLabel.weight(.semibold))
                         .foregroundColor(racer.isMine ? .earthOrange : .earthCream)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
                 }
                 if step.racers.count > 3 {
                     Text("+\(step.racers.count - 3) more").font(.wktLabel).foregroundColor(.earthMuted)
@@ -354,10 +350,8 @@ struct RaceResultView: View {
                 }
             }
         } else if result.mine != nil, result.kind != .nobodyJoined {
-            Text("Your share card is ready once your place can't change.")
-                .font(.wktLabel)
-                .foregroundColor(.earthMuted)
-                .fixedSize(horizontal: false, vertical: true)
+            RaceNotice(symbol: .info, tint: .accentInfo,
+                       text: "Your share card is ready once your place can't change.")
         }
     }
 
@@ -425,7 +419,7 @@ struct RaceResultView: View {
         guard let race = model.race else { return "" }
         let draft = RaceRematch.draft(from: race, now: model.env.now(), calendar: model.env.calendar)
         let days = "\(draft.lengthDays) day\(draft.lengthDays == 1 ? "" : "s")"
-        let start = RaceShareMessage.startText(draft.startDate, locale: .current, timeZone: model.env.calendar.timeZone)
+        let start = RaceShareMessage.startText(draft.startDate, now: model.env.now(), timeZone: model.env.calendar.timeZone)
         return "\"\(draft.title)\": first to \(RaceWording.steps(draft.targetSteps)) within \(days), starting \(start). Then send the link to the racers you want back."
     }
 

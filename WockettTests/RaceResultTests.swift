@@ -262,7 +262,7 @@ struct RaceResultTests {
         let env = RaceEnvironment(
             service: service, steps: NoSteps(), labels: RaceLabelStore(defaults: defaults),
             isMyRace: { moderation.isMine($0.author) }, myName: { "BraveOtter42" },
-            deleteRecord: { _ in }, markDeleted: { _ in }, requestDeletion: { _, _ in .sent },
+            markDeleted: { _ in }, requestDeletion: { _, _ in .sent },
             askHealthAccess: {}, now: { self.now }, calendar: calendar)
         let old = try race(start: now.addingTimeInterval(-9 * day), days: 5, target: 35_000, title: "Lunch league")
 
