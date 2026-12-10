@@ -1,6 +1,7 @@
 import Testing
 import CloudKit
 import Foundation
+import UserNotifications
 @testable import PoCSquat
 
 /// Races R5: the race history (written once, only from a final result, kept
