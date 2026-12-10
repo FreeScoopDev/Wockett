@@ -642,15 +642,39 @@ struct RaceModelsTests {
         store.insert(record, creator: account, createdAt: now.addingTimeInterval(-86_400))
     }
 
+    /// Fails reading race records once `failRaces` is set (entries still work).
+    private final class RaceReadsFail: RaceRecordStore {
+        let inner: InMemoryRaceRecordStore
+        var failRaces = false
+        init(_ inner: InMemoryRaceRecordStore) { self.inner = inner }
+        func entries(raceRecordName: String) async throws -> [RaceStoredRecord] {
+            try await inner.entries(raceRecordName: raceRecordName)
+        }
+        func save(_ record: CKRecord) async throws -> RaceStoredRecord { try await inner.save(record) }
+        func fetch(recordName: String) async throws -> RaceStoredRecord? {
+            if failRaces { throw CKError(.networkUnavailable) }
+            return try await inner.fetch(recordName: recordName)
+        }
+        func myEntries() async throws -> [RaceStoredRecord] { try await inner.myEntries() }
+        func delete(recordName: String) async throws { try await inner.delete(recordName: recordName) }
+    }
+
     @Test func joiningSchedulesTheRacesPingsAndLeavingCancelsThem() async throws {
-        let h = harness()
-        let race = try othersRace(in: h.store, startIn: 2 * hour)
+        let inner = InMemoryRaceRecordStore(account: "_me")
+        let reads = RaceReadsFail(inner)
+        let h = harness(store: inner, recordStore: reads)
+        let race = try othersRace(in: inner, startIn: 2 * hour)
         let model = RaceTrackModel(recordName: race.recordName, env: h.env)
         await model.load()
         #expect(pings(h, .start, race.recordName).isEmpty)
+        // The refresh after the join fails, so only the join itself can
+        // have scheduled the pings.
+        reads.failRaces = true
         #expect(await model.join(emoji: "🦊"))
-        #expect(pings(h, .start, race.recordName).count >= 1, "start ping scheduled at once")
-        #expect(!pings(h, .endingSoon, race.recordName).isEmpty)
+        #expect(model.failure != nil, "the refresh after the join failed")
+        #expect(pings(h, .start, race.recordName).count == 1, "start ping scheduled at once")
+        #expect(pings(h, .endingSoon, race.recordName).count == 1)
+        reads.failRaces = false
         let mark = h.center.removedPending.count
         #expect(await model.leave())
         #expect(cancelled(h, .start, race.recordName, since: mark))
