@@ -357,6 +357,25 @@ way unless there's a strong reason; adding the first one is a real decision.
   Relaunch with `simctl launch --terminate-running-process`: a plain
   `launch` after `terminate` can foreground a copy iOS already relaunched
   in the background, without the arguments.
+  R4 (2026-12-10) adds the finish. `RaceResult.swift` (`RaceResult.make`,
+  built from the core's standings and `RaceRacerRow`s; podium steps, the
+  full order, `offersShareCard` once the viewer's place is settled,
+  `RaceResultWording`), `RaceRematch.swift` (`RaceRematch.draft`: the
+  preset read back from target and length, start tomorrow 8:00;
+  `RaceFinishMemory`: UserDefaults `wkt_raceCelebrated_v1` and
+  `wkt_raceRematches_v1`, on the labels' defaults; `RaceCelebration.isDue`)
+  and, in the views folder, `RaceResultView.swift` (the result screen,
+  `RaceRematchModel` on top of `RaceCreateModel`, `RaceResultLink` on the
+  track, the `raceFinishMoment` modifier, `RaceMedalMark`,
+  `RaceFinishedPlaceMark` on the Races screen), `RaceCelebrationView.swift`
+  and `RaceShareCard.swift` (`RaceShareCardContent`, the card drawn only from
+  it; rendered like `RecapCard`, 1080 × 1440, image alone). A race "went
+  final" when `RaceStandings.isFinal` turns true (`RaceResult.isFinal`).
+  Seed races `demo-won`, `demo-provisional`, `demo-nofinish`, `demo-alone`
+  (`RaceDemoFinish.swift`). Identifiers: `race.result` (the track's link),
+  `race.result.root`, `.title`, `.status`, `.podium`, `.row`, `.card`,
+  `.share`, `.rematch`, `.rematchOpen`, `race.celebration` (with `.result`
+  and `.close`) and `races.place`.
 - **The website's help page is generated.** Edit `Help/HelpGuide.json` (copy, ids,
   screenshots, What's new), run `python3 scripts/help_page.py`, and commit both;
   never hand-edit `docs/help.html`. `--check` fails if they disagree, and runs in
