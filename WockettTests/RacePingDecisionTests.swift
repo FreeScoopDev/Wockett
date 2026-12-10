@@ -154,8 +154,12 @@ struct RacePingDecisionTests {
         #expect(all[7].body == "You finished 2nd of 4.")
     }
 
-    @Test func ordinalsAreEnglishWhateverThePhonesRegion() {
-        #expect(RacePingCopy.ordinalFormatter().locale.identifier == "en_US")
+    @Test func ordinalsAreEnglishWhateverThePhonesRegion() throws {
+        // The whole Locale, not its identifier: an English-region simulator's
+        // own locale is also "en_US", but it carries the phone's settings.
+        let locale = try #require(RacePingCopy.ordinalFormatter().locale)
+        #expect(locale == Locale(identifier: "en_US"))
+        #expect(locale != Locale.autoupdatingCurrent)
         #expect(RacePingCopy.ordinal(2) == "2nd")
     }
 
