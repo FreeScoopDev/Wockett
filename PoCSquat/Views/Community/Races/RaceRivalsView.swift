@@ -65,11 +65,28 @@ struct RaceRewardsSummary: Equatable {
 }
 
 /// The Races screen's rewards: races won and the streak, then Rivals.
-/// Nothing before the first final race.
-struct RaceRewardsSection: View {
-    let summary: RaceRewardsSummary
+/// Nothing before the first final race. Read again whenever `refresh`
+/// changes (the screen's races after a load), outside the body: Community's
+/// hide check reads observable state, and reading it in the body re-rendered
+/// the screen without end.
+struct RaceRewardsSection<Token: Equatable>: View {
+    let env: RaceEnvironment
+    let refresh: Token
+    @State private var summary = RaceRewardsSummary(finished: 0, won: 0, streak: RaceWinStreak(current: 0, best: 0),
+                                                    rivals: [])
 
     var body: some View {
+        // The task sits on a view that is always there: on an empty `if`
+        // it would never run, and the section would never appear.
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(height: 0)
+                .task(id: refresh) { summary = .make(env: env) }
+            content
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if summary.finished > 0 {
             VStack(alignment: .leading, spacing: WktSpacing.betweenSections) {
                 WktSection(title: "Your racing") {
