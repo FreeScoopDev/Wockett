@@ -48,6 +48,9 @@ struct SquatCounterApp: App {
         let arguments = ProcessInfo.processInfo.arguments
         DemoMode.seedIfRequested(arguments: arguments, history: historyStore, routes: routeStore)
         let fixedLocation = DemoMode.location(arguments: arguments)
+        // -WKTRaceDemoJoin: opens the seeded race this phone hasn't joined, as
+        // a link would at a cold launch (RaceDemo).
+        if let link = RaceDemo.launchLink(arguments: arguments) { RaceLinkInbox.shared.post(link) }
         #else
         let fixedLocation: CLLocation? = nil
         #endif
@@ -221,12 +224,23 @@ struct SquatCounterApp: App {
             }
             // A challenge link (https://wockett.app/c/?id=…). iOS delivers a
             // universal link as a browsing activity; onOpenURL covers the rest.
-            .onOpenURL { url in ChallengeLinkInbox.shared.post(url) }
+            // A race link (https://wockett.app/r/?id=…) the same way; each inbox
+            // holds only its own kind of link.
+            .onOpenURL { url in
+                ChallengeLinkInbox.shared.post(url)
+                RaceLinkInbox.shared.post(url)
+            }
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-                if let url = activity.webpageURL { ChallengeLinkInbox.shared.post(url) }
+                if let url = activity.webpageURL {
+                    ChallengeLinkInbox.shared.post(url)
+                    RaceLinkInbox.shared.post(url)
+                }
             }
             .onChange(of: ChallengeLinkInbox.shared.pending) { _, _ in
                 handleChallengeLink()
+            }
+            .onChange(of: RaceLinkInbox.shared.pending) { _, _ in
+                handleRaceLink()
             }
             // After a personal record or a new badge, once per version.
             .asksForReviewWhenDue()
@@ -268,6 +282,7 @@ struct SquatCounterApp: App {
                 }
                 handleWalkIntent()
                 handleChallengeLink()
+                handleRaceLink()
                 ActivityDetectionService.shared.startDetectionIfAuthorized()
                 // Blocks live in your private iCloud too: bring in ones made on
                 // another device or before a reinstall, and sync every change.
@@ -343,6 +358,14 @@ struct SquatCounterApp: App {
         guard let recordName = ChallengeLinkInbox.shared.consume() else { return }
         tabRouter.selected = .community
         tabRouter.pendingCommunityDestination = .challenge(recordName: recordName)
+    }
+
+    /// Opens the race a link named: Community → Races → that one.
+    @MainActor
+    private func handleRaceLink() {
+        guard let recordName = RaceLinkInbox.shared.consume() else { return }
+        tabRouter.selected = .community
+        tabRouter.pendingCommunityDestination = .race(recordName: recordName)
     }
 
     // Moved from StepCounterView so it runs once at launch, not on every Home tab appear.

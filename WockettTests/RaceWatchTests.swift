@@ -486,6 +486,8 @@ private final class HookRaceService: RaceServicing {
     var joinedRaceNames: Set<String> { [race.recordName] }
     func restoreJoins() async throws {}
     func isMine(_ entry: RaceEntry) -> Bool { entry.account == "_me" }
+    func deleteRace(_ race: Race, now: Date) async throws { throw Unused() }
+    func forgetJoin(raceRecordName: String) {}
 }
 
 /// 4,000 steps in the first hour of the race; throws (Health locked) when

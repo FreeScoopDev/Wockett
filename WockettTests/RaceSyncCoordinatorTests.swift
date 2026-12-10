@@ -60,6 +60,8 @@ struct RaceSyncCoordinatorTests {
             return mine
         }
         func leave(_ race: Race, now: Date) async throws { joined.remove(race.recordName) }
+        func deleteRace(_ race: Race, now: Date) async throws { throw Offline() }
+        func forgetJoin(raceRecordName: String) { joined.remove(raceRecordName) }
         var joinedRaceNames: Set<String> { joined }
         func restoreJoins() async throws {}
         func isMine(_ entry: RaceEntry) -> Bool { entry.account == "_me" }

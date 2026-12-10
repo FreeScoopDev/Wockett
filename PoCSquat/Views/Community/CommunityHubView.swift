@@ -42,6 +42,11 @@ struct CommunityHubView: View {
     @State private var pushMyRoutes     = false
     @State private var pushPets         = false
     @State private var pushLinkedChallenge = false
+    @State private var pushRaces        = false
+    @State private var pushNewRace      = false
+    @State private var pushLinkedRace   = false
+    /// The race a link asked for, opened by the Races screen it pushes.
+    @State private var linkedRace: LinkedChallengeRequest?
     /// The challenge a link asked for, opened by the Challenges list it pushes.
     @State private var linkedChallenge: LinkedChallengeRequest?
 
@@ -55,6 +60,8 @@ struct CommunityHubView: View {
                 VStack(alignment: .leading, spacing: WktSpacing.betweenSections) {
                     youCard
                     challengeCard
+                    RacesHubCard(joinedCount: RaceEnvironment.live.service.joinedRaceNames.count,
+                                 onOpen: { pushRaces = true }, onStart: { pushNewRace = true })
                     badgeCard
                     crewCard
                     feedCard
@@ -100,6 +107,14 @@ struct CommunityHubView: View {
                     .id(linkedChallenge.id)
             }
         }
+        .navigationDestination(isPresented: $pushRaces) { RacesListView() }
+        .navigationDestination(isPresented: $pushNewRace) { RacesListView(startCreating: true) }
+        .navigationDestination(isPresented: $pushLinkedRace) {
+            if let linkedRace {
+                RacesListView(openRaceID: linkedRace.recordName)
+                    .id(linkedRace.id)
+            }
+        }
         .navigationDestination(isPresented: $pushMyRoutes) {
             CustomRoutesListView(store: routeStore, historyStore: historyStore)
         }
@@ -119,8 +134,16 @@ struct CommunityHubView: View {
                 // Whatever the Community tab was showing gives way to the link.
                 pushBadges = false; pushFeed = false; pushChallenges = false; pushNewChallenge = false
                 pushRoutes = false; pushMyRoutes = false; pushPets = false
+                pushRaces = false; pushNewRace = false; pushLinkedRace = false
                 linkedChallenge     = LinkedChallengeRequest(recordName: recordName)
                 pushLinkedChallenge = true
+            case .races:           pushRaces      = true
+            case .race(let recordName):
+                pushBadges = false; pushFeed = false; pushChallenges = false; pushNewChallenge = false
+                pushRoutes = false; pushMyRoutes = false; pushPets = false
+                pushLinkedChallenge = false; pushRaces = false; pushNewRace = false
+                linkedRace     = LinkedChallengeRequest(recordName: recordName)
+                pushLinkedRace = true
             }
             tabRouter.pendingCommunityDestination = nil
         }
