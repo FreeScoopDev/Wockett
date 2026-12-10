@@ -8,23 +8,28 @@ import Foundation
 // sync, and one this phone hasn't joined. A fake step source gives "my" steps,
 // so the screens can be seen on a Simulator with no Health data, no second
 // iCloud account and no CloudKit record types. Nothing touches iCloud.
-// `-WKTRaceDemoJoin` also opens the unjoined race as a link would.
+// `-WKTRaceDemoJoin` also opens the unjoined race as a link would, and
+// `-WKTRaceDemoOpen <name>` any seeded race (demo-running, demo-upcoming,
+// demo-finished, demo-join), so screenshots need no tapping through.
 
 enum RaceDemo {
     static let argument = "-WKTRaceDemo"
     static let joinArgument = "-WKTRaceDemoJoin"
+    static let openArgument = "-WKTRaceDemoOpen"
     static let me = "_demo_me"
     static let myName = "SwiftHeron27"
     static let joinRaceName = "demo-join"
     private static let suite = "wkt.raceDemo"
 
     static func isRequested(by arguments: [String]) -> Bool {
-        arguments.contains(argument) || arguments.contains(joinArgument)
+        arguments.contains(argument) || arguments.contains(joinArgument) || arguments.contains(openArgument)
     }
 
     /// The link the join seed opens, or nil.
     static func launchLink(arguments: [String]) -> URL? {
-        arguments.contains(joinArgument) ? RaceLink.url(for: joinRaceName) : nil
+        if arguments.contains(joinArgument) { return RaceLink.url(for: joinRaceName) }
+        guard let index = arguments.firstIndex(of: openArgument), index + 1 < arguments.count else { return nil }
+        return RaceLink.url(for: arguments[index + 1])
     }
 
     private final class NoSuspensions: CommunitySuspensionStore {

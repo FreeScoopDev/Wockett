@@ -26,15 +26,22 @@ struct RaceCourseView: View {
         ZStack(alignment: .topLeading) {
             track(width: width, leader: layout.map(\.fraction).max() ?? 0)
                 .offset(y: trackTop)
+            // Every stem first (from a marker down to its point on the track),
+            // so no stem is drawn over another racer's marker.
             ForEach(layout) { item in
                 if let row = rows.first(where: { $0.id == item.id }) {
                     let x = xPosition(item.fraction, width: width)
                     let y = (lanes - 1 - CGFloat(item.lane)) * laneHeight
-                    // The stem from the marker down to its point on the track.
                     Rectangle()
                         .fill(row.isMine ? Color.earthOrange : Color.earthStroke)
                         .frame(width: 2, height: trackTop - y - marker + trackHeight / 2)
                         .offset(x: x - 1, y: y + marker)
+                }
+            }
+            ForEach(layout) { item in
+                if let row = rows.first(where: { $0.id == item.id }) {
+                    let x = xPosition(item.fraction, width: width)
+                    let y = (lanes - 1 - CGFloat(item.lane)) * laneHeight
                     markerView(row)
                         .offset(x: x - marker / 2, y: y)
                 }

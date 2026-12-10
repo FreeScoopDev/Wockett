@@ -222,35 +222,39 @@ struct RaceTrackView: View {
     }
 
     private func standingRow(_ row: RaceRacerRow) -> some View {
-        HStack(spacing: 12) {
+        let now = model.env.now()
+        let label = row.isHidden || row.isMine ? nil : model.env.labels.label(for: row.account)
+        return HStack(spacing: 12) {
             Text(RaceWording.ordinal(row.place))
                 .font(.wktLabel.monospacedDigit())
                 .foregroundColor(row.place == 1 ? .earthOrange : .earthMuted)
-                .frame(minWidth: 34, alignment: .leading)
+                .frame(minWidth: 30, alignment: .leading)
             Group {
                 if row.isHidden {
                     Image(wkt: .person).wktIcon(.inline, tint: .earthMuted)
                 } else {
-                    Text(row.emoji).font(.system(size: 22)) // the racer's emoji (data)
+                    Text(row.emoji).font(.system(size: 20)) // the racer's emoji (data)
                 }
             }
             .frame(width: 36, height: 36)
             .background(row.isMine ? Color.earthOrangeFill : Color.earthRaised, in: Circle())
+            .opacity(row.hasLeft ? 0.5 : 1)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.isMine ? "You (\(row.name))" : row.shownName)
+                Text(row.isMine ? "You" : (row.isHidden ? RaceRacerRow.hiddenName : row.generatedName))
                     .font(.wktRowTitle)
                     .foregroundColor(row.isMine ? .earthOrange : .earthCream)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(row.hasLeft ? "left · \(RaceWording.synced(row.syncedAt, now: model.env.now()))"
-                                 : RaceWording.synced(row.syncedAt, now: model.env.now()))
-                    .font(.wktLabel)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if let label {
+                    Text(label).font(.wktLabel).foregroundColor(.earthGreen)
+                }
+                Text(detailLine(row, now: now))
+                    .font(.wktLabel.monospacedDigit())
                     .foregroundColor(.earthMuted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
-            Text(row.steps.formatted())
-                .font(.wktRowTitle.monospacedDigit())
-                .foregroundColor(.earthCream)
             if !row.isMine && !row.isHidden {
                 rowMenu(row)
             }
@@ -258,6 +262,15 @@ struct RaceTrackView: View {
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("race.row")
+    }
+
+    /// "22,640 steps · synced 2 h ago", with "left" for a racer who left.
+    private func detailLine(_ row: RaceRacerRow, now: Date) -> String {
+        // Each part kept on one line: "synced 2 h ago" never breaks inside.
+        let synced = RaceWording.synced(row.syncedAt, now: now).replacingOccurrences(of: " ", with: "\u{00A0}")
+        var parts = [RaceWording.steps(row.steps), synced]
+        if row.hasLeft { parts.insert("left", at: 1) }
+        return parts.joined(separator: " · ")
     }
 
     private func rowMenu(_ row: RaceRacerRow) -> some View {
