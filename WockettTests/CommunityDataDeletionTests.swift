@@ -104,7 +104,8 @@ struct CommunityDataDeletionTests {
                         requested: @escaping (String) -> Void = { _ in },
                         racePlan: @escaping (Race) async -> RaceDeletion.Plan? = { _ in .cancel },
                         raceRequested: @escaping (String, Int) -> Void = { _, _ in },
-                        nameDeleted: @escaping () -> Void = {}) -> CommunityDataDeletionRun {
+                        nameDeleted: @escaping () -> Void = {},
+                        raceSync: RaceSyncCoordinator? = nil) -> CommunityDataDeletionRun {
         CommunityDataDeletionRun(
             store: store, defaults: d,
             moderation: CommunityModerationStore(defaults: d, myAccount: { "_me" }, notifications: NotificationCenter()),
@@ -112,20 +113,16 @@ struct CommunityDataDeletionTests {
             request: { c, _ in requested(c.id.recordName); return .sent },
             racePlan: racePlan,
             raceRequest: { r, others in raceRequested(r.recordName, others); return .sent },
-            raceSync: Self.quietRaceSync(d),
+            // Never the app's shared coordinator: its own, on a fake center and these defaults.
+            raceSync: raceSync ?? raceCoordinator(d),
             nameDeleted: nameDeleted)
     }
 
-    private struct NoRaceSteps: RaceStepSource {
-        func stepBuckets(from start: Date, to end: Date) async throws -> [StepBucket] { [] }
-    }
-
-    /// Never `.shared`: a coordinator on a fake notification center and the
-    /// test's own defaults.
-    private static func quietRaceSync(_ d: UserDefaults,
-                                      center: FakeNotificationCenter = FakeNotificationCenter(status: .provisional))
+    /// A race coordinator on a notification center that records, and `d`.
+    private func raceCoordinator(_ d: UserDefaults,
+                                 center: FakeNotificationCenter = FakeNotificationCenter(status: .provisional))
         -> RaceSyncCoordinator {
-        RaceSyncCoordinator(service: RaceService.shared, steps: NoRaceSteps(),
+        RaceSyncCoordinator(service: RaceService.shared, steps: NoSteps(),
                             notifications: NotificationService(center: center, defaults: d), defaults: d)
     }
 
@@ -298,6 +295,28 @@ struct CommunityDataDeletionTests {
         #expect(report.hasFailures)
     }
 
+    private struct NoSteps: RaceStepSource {
+        func stepBuckets(from start: Date, to end: Date) async throws -> [StepBucket] { [] }
+    }
+
+    @Test("Deleting community data forgets every race's stored standings, mutes and scheduled pings")
+    func forgetsRacePingsAndStandings() async throws {
+        let d = defaults()
+        let center = FakeNotificationCenter(status: .provisional)
+        let coordinator = raceCoordinator(d, center: center)
+        let race = try #require(Race(record: raceRecord("joined"), creator: CKRecord.ID(recordName: "_me")))
+        await coordinator.didJoin(race)
+        coordinator.settings.setMuted(true, raceRecordName: "joined")
+        #expect(center.added.contains { $0.identifier == NotificationKind.race(.start, "joined").identifier })
+        let mark = center.removedPending.count
+        _ = await runner(FakeStore(), d, raceSync: coordinator).run()
+        let removed = center.removedPending.dropFirst(mark).flatMap { $0 }
+        #expect(removed.contains(NotificationKind.race(.start, "joined").identifier))
+        #expect(removed.contains(NotificationKind.race(.endingSoon, "joined").identifier))
+        #expect(coordinator.memory.records.isEmpty)
+        #expect(!coordinator.isMuted(raceRecordName: "joined"))
+    }
+
     @Test("Remembered race entries are deleted even when the creator query fails, and only those are forgotten")
     func rememberedRaceEntries() async {
         let d = defaults()
@@ -375,7 +394,7 @@ struct CommunityDataDeletionTests {
     func clearsRaceHistoryAndCancelsRacePings() async throws {
         let d = defaults()
         let center = FakeNotificationCenter(status: .provisional)
-        let coordinator = Self.quietRaceSync(d, center: center)
+        let coordinator = raceCoordinator(d, center: center)
         let race = try #require(Race(record: raceRecord("joinedR5"), creator: CKRecord.ID(recordName: "_me")))
         await coordinator.didJoin(race)
         coordinator.settings.setMuted(true, raceRecordName: "joinedR5")

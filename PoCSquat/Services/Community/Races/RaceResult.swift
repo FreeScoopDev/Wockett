@@ -249,11 +249,13 @@ enum RaceResultWording {
     }
 
     /// The figure under a podium step, the one its place was decided by: a
-    /// finisher's time ("5 d 7 h"), else the steps ("14,000 steps"). Tied
-    /// racers share a step, and with it the figure.
+    /// finisher's full time ("5 d 7 h 53 min"; never `RaceWording.span`,
+    /// which drops the minutes past a day, so two finishers in one hour
+    /// read the same), else the steps ("14,000 steps"). Tied racers share
+    /// a step, and with it the figure.
     static func podiumFigure(_ step: RacePodiumStep, locale: Locale = .current) -> String {
         guard let racer = step.racers.first else { return "" }
-        if let time = racer.timeTaken { return RaceWording.span(time) }
+        if let time = racer.timeTaken { return timeTaken(time) }
         return RaceWording.steps(racer.steps, locale: locale)
     }
 

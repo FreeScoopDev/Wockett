@@ -344,9 +344,19 @@ way unless there's a strong reason; adding the first one is a real decision.
   the one layer between the service's rows and the views is
   `RaceRacerRow` (`RaceWording.swift`, which also holds every sentence the
   screens say). Everything a screen needs comes in a `RaceEnvironment`
-  (`RaceSync.swift`; `.live` in the app). **`RaceSync.refresh(_:env:)` is
-  the notification-free refresh**: read my steps, upload my entry, fetch
-  the others; a background task can call it as is. Links are `RaceLink`
+  (`RaceSync.swift`; `.live` in the app). **There is one sync path:**
+  `RaceSync.refresh(_:env:)` is the screens' wrapper (one in-flight refresh
+  per race, `fresh`, the 20 s bound, results as `RaceRefreshSnapshot`)
+  around `env.coordinator.syncRace(named:)`; never add a second
+  upload or fetch path. No ping for what the person is looking at: the
+  track screen calls `beginLooking`/`endLooking` on appear/disappear
+  (counted), and while the app is active (`sceneIsActive`, set by the app
+  root's scene phase) every sync of that race, whoever started it, stores
+  the standings without pinging. Never a per-call flag: refreshes join. A
+  sync checks its token after every await (`isCurrent`), so a cancelled or
+  replaced one never uploads, stores or pings. The Debug
+  seed and tests give the environment its own coordinator on a
+  notification center that delivers nothing (or records). Links are `RaceLink`
   (`/r/?id=`, same rule as `ChallengeLink`) through `RaceLinkInbox`, handled
   in `.task` as well as `onChange` like challenge links, into
   `CommunityDestination.race`. Private labels are `RaceLabelStore`
@@ -375,7 +385,11 @@ way unless there's a strong reason; adding the first one is a real decision.
   still runs. Joining never prompts for notification permission (quiet
   delivery from first launch; the full prompt stays with Settings). A tap
   on a race ping leaves `NotificationService.pendingRaceRecordName`
-  (persisted, `NotificationAction.openRace`).
+  (persisted, `NotificationAction.openRace`), which the app root hands to
+  `RaceLinkInbox.takePendingRace(from:)` on that action and from `.task`.
+  Create/join call `didJoin`, leave/cancel `didLeave`, the track menu's
+  per-race mute `setMuted`, data deletion `forgetAll()`; `labelFor` reads
+  `RaceLabelStore`.
   R4 (2026-12-10) adds the finish. `RaceResult.swift` (`RaceResult.make`,
   built from the core's standings and `RaceRacerRow`s; podium steps, the
   full order, `offersShareCard` once the viewer's place is settled,
@@ -399,9 +413,9 @@ way unless there's a strong reason; adding the first one is a real decision.
   (`RaceHistory.swift`; UserDefaults `wkt_raceHistory_v1`, on the labels'
   defaults, never uploaded): one `RaceHistoryEntry` per race, written once
   by `observe` when `RaceStandings.isFinal` turns true (never provisional,
-  never "nobody joined"), and kept when the race record is gone. Both syncs
-  call `observe`: `RaceSync.refreshNow` (the screens) and
-  `RaceSyncCoordinator.record` (background and `syncRace`). "Trailed by a
+  never "nobody joined"), and kept when the race record is gone. The one
+  caller is `RaceSyncCoordinator.record` (every sync, the screens' through
+  `syncRace`, quiet ones too), for a sync that is still current. "Trailed by a
   fifth of the target" is noted (`wkt_raceTrailed_v1`) only at a running
   sync that read my own steps. `RaceBadges.swift`: `WalkBadgeType.race(
   RaceBadgeRule)`, the `raceBadges` group (ids `firstrace`, `firstwin`,
@@ -430,6 +444,29 @@ way unless there's a strong reason; adding the first one is a real decision.
   destination closure on every update while a push animates, and a new
   `RacesListView` (model made in `init`) always differs, so its body ran
   again without end and the screen stopped taking taps.
+  R7 (feat/races-watch) puts the race that matters on the watch:
+  `RaceSyncCoordinator.onRaceView` (set at launch) hands every race view,
+  and every race it lets go through `finish` (nil), with whether my steps
+  were read, to `RaceWatchFeed`, which keeps one `WatchRaceSummary` per
+  joined race in standard defaults; `forgetAll` (data deletion) calls
+  `onForgetAll` instead, which empties the feed. With Health unreadable
+  (locked) a stored summary is kept with its real `computedAt` (an ended
+  race still goes), and a sync that changed nothing keeps the stored
+  summary until it is 30 minutes old (`unchangedRefreshAge`);
+  `RaceWatchPick.choose` takes the running race with the nearest deadline,
+  else the upcoming one starting soonest, judged by the dates at `now`.
+  The summary rides `WatchGlanceSnapshot.race` (optional; the snapshot's
+  decoder drops a race it cannot read rather than the whole glance) through
+  the unchanged send policy. `WatchRaceDisplay` (WatchGlance.swift, pure)
+  decides what the Race complication (`WockettWatchWidgets/
+  RaceComplication.swift`, its own `RaceProvider` so the Steps and Pets
+  timelines are untouched) and the Watch app's Race row
+  (`WockettWatch/WatchRaceRow.swift`, below Start; the complication's
+  `wockettwatch://race` link scrolls to it) show: stale after 3 h, "=2nd"
+  on a tie, "As of" wording, never live steps. Seed on simulators with
+  `notifyutil -p wkt.phone.glance.race` (also `racetie`, `racestale`,
+  `racesoon`, `norace`); `notifyutil -p wkt.watch.race` on the watch
+  scrolls to the Race row as the complication's tap does.
 - **The website's help page is generated.** Edit `Help/HelpGuide.json` (copy, ids,
   screenshots, What's new), run `python3 scripts/help_page.py`, and commit both;
   never hand-edit `docs/help.html`. `--check` fails if they disagree, and runs in
@@ -472,7 +509,7 @@ way unless there's a strong reason; adding the first one is a real decision.
   Races `races.card`, `races.all`, `races.root`, `races.start`,
   `races.row`, `races.notice`, `race.root`, `race.course` (its value reads
   the standings), `race.headline`, `race.row`, `race.share`, `race.leave`,
-  `race.delete`, `race.join`, `race.create.root`, `race.create.title`,
+  `race.delete`, `race.mute`, `race.muted`, `race.join`, `race.create.root`, `race.create.title`,
   `race.create.submit` and `race.create.error`. Launch with
   `-WKTUITest -WKTLocationOff -WKTChosenStart` to start with "Test Place" chosen.
 - **Tab bar buttons are addressed by visible title**, not identifier — iOS 26

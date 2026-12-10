@@ -55,6 +55,8 @@ struct WatchGlanceSource {
     var steps: @MainActor () -> Int?
     var goal: @MainActor () -> Int
     var pets: @MainActor () -> [WatchGlancePet]
+    /// The race that matters most (`RaceWatchFeed`), nil with none.
+    var race: @MainActor () -> WatchRaceSummary? = { nil }
 }
 
 /// An indoor walk's numbers. Indoor walks run in `StationaryWalkView`, not
@@ -303,7 +305,7 @@ final class WatchBridge {
         guard let glanceSource else { return nil }
         let time = now()
         return .make(steps: glanceSource.steps(), goal: glanceSource.goal(), pets: glanceSource.pets(),
-                     dayStart: StepManager.trackingDayStart(now: time), now: time)
+                     dayStart: StepManager.trackingDayStart(now: time), now: time, race: glanceSource.race())
     }
 
     /// Sends the glance as `WatchGlanceSendPolicy` allows: the context on
@@ -377,8 +379,13 @@ final class WatchBridge {
     /// `xcrun simctl spawn <phone> notifyutil -p wkt.phone.glance.<word>`,
     /// where the word is `seed` (6,240 of 10,000 steps, two sample pets),
     /// `goal` (10,400 steps, goal reached), `nopets`, `more` (adds 500 steps)
-    /// or `real` (back to the app's own numbers). Compiled out of release.
-    static let debugGlanceWords = ["seed", "goal", "nopets", "more", "real"]
+    /// or `real` (back to the app's own numbers). Races (feat/races-watch):
+    /// `race` (2nd of 4, 31,200 of 50,000, 2 days left), `racetie` (tied
+    /// 2nd), `racestale` (synced 4 hours ago), `racesoon` (starts in 3 h),
+    /// `norace`. Compiled out of release.
+    static let debugGlanceWords = ["seed", "goal", "nopets", "more", "real",
+                                   "race", "racetie", "racestale", "racesoon", "norace"]
+    private var debugRace: WatchRaceSummary?
     private var realGlanceSource: WatchGlanceSource?
     private var debugSteps = 6_240
 
@@ -409,11 +416,25 @@ final class WatchBridge {
         case "goal": debugSteps = 10_400
         case "more": debugSteps += 500
         case "nopets": pets = []
+        case "race", "racetie", "racestale", "racesoon", "norace":
+            debugRace = Self.debugRace(word, now: now())
         default: debugSteps = 6_240
         }
         let steps = debugSteps
-        glanceSource = WatchGlanceSource(steps: { steps }, goal: { 10_000 }, pets: { pets })
+        let race = debugRace
+        glanceSource = WatchGlanceSource(steps: { steps }, goal: { 10_000 }, pets: { pets }, race: { race })
         refreshGlance()
+    }
+
+    private static func debugRace(_ word: String, now: Date) -> WatchRaceSummary? {
+        guard word != "norace" else { return nil }
+        let soon = word == "racesoon"
+        let start = soon ? now.addingTimeInterval(3 * 3_600) : now.addingTimeInterval(-3 * 86_400)
+        return WatchRaceSummary(title: "Sample race", emoji: "🏁", steps: soon ? 0 : 31_200, target: 50_000,
+                                place: soon ? nil : 2, placeTied: word == "racetie", racers: 4,
+                                phase: soon ? .upcoming : .running, start: start,
+                                deadline: soon ? start.addingTimeInterval(7 * 86_400) : now.addingTimeInterval(2 * 86_400),
+                                computedAt: word == "racestale" ? now.addingTimeInterval(-4 * 3_600) : now)
     }
     #endif
 

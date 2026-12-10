@@ -8,9 +8,9 @@ import Foundation
 // ever uploaded. A provisional result never counts, and neither does
 // "nobody joined" (no result) or a race this phone wasn't racing in.
 //
-// Written from `RaceHistoryStore.observe`, which both syncs pass through:
-// the screens' `RaceSync.refresh` and the background
-// `RaceSyncCoordinator.record` (also its foreground `syncRace`).
+// Written from `RaceHistoryStore.observe`, called only by
+// `RaceSyncCoordinator.record`: the one sync path, which the screens'
+// `RaceSync.refresh` goes through (`syncRace`) as background syncs do.
 
 /// One opponent in a finished race, as this phone saw them when it went final.
 struct RaceHistoryOpponent: Codable, Equatable {

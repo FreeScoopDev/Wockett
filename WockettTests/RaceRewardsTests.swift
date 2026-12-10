@@ -179,9 +179,7 @@ struct RaceRewardsTests {
         let r = try race(start: now.addingTimeInterval(-2.5 * day))   // ends in half a day
         let after = r.endDate.addingTimeInterval(hour)
         let clock = Clock(now)
-        let env = RaceEnvironment(service: service, steps: NoSteps(), labels: RaceLabelStore(defaults: defaults),
-                                  isMyRace: { _ in false }, myName: { "Me" }, markDeleted: { _ in },
-                                  requestDeletion: { _, _ in .sent }, askHealthAccess: {}, now: { clock.time })
+        let env = raceEnv(service, defaults, now: { clock.time })
         service.races[r.recordName] = r
         service.joined = [r.recordName]
         service.entries[r.recordName] = [entry("Me", 15_000, in: r, synced: after),
@@ -262,42 +260,56 @@ struct RaceRewardsTests {
         #expect(RaceHistoryStore(defaults: defaults).entries.map(\.myPlace) == [1])
     }
 
+    /// The screens' refresh goes through the coordinator (`syncRace`), which
+    /// is the one place the history is written.
     @Test func theScreensRefreshWritesTheHistoryToo() async throws {
         let defaults = Self.freshDefaults()
         let service = FakeRaceService()
-        let env = RaceEnvironment(service: service, steps: NoSteps(), labels: RaceLabelStore(defaults: defaults),
-                                  isMyRace: { _ in false }, myName: { "Me" }, markDeleted: { _ in },
-                                  requestDeletion: { _, _ in .sent }, askHealthAccess: {}, now: { self.now })
+        let env = raceEnv(service, defaults, now: { self.now })
         let r = try race(start: now.addingTimeInterval(-4 * day))
+        service.races[r.recordName] = r
+        service.joined = [r.recordName]
         service.entries[r.recordName] = [entry("Me", 9_000, in: r), entry("Ann", 12_000, in: r)]
         _ = try await RaceSync.refresh(r, env: env)
         #expect(env.history.entries.map(\.myPlace) == [2])
     }
 
-    /// Both syncs pass through `observe` for the same race: the screens'
-    /// refresh (every time the Races screen or a race opens) and the
-    /// coordinator (background and `syncRace`). One entry, and one write of
+    /// One sync path: the screens' refresh (every time the Races screen or a
+    /// race opens, quiet while the race is on screen) and a background sync
+    /// both reach `RaceSyncCoordinator.record`. One entry, and one write of
     /// the history, however many times either runs once the race is final.
-    @Test func bothSyncsWriteAFinalRaceOnceByItsRecordName() async throws {
+    @Test func screenAndBackgroundSyncsWriteAFinalRaceOnceByItsRecordName() async throws {
         let defaults = try #require(CountingDefaults(suiteName: "RaceRewardsTests-\(UUID().uuidString)"))
         let service = FakeRaceService()
-        let env = RaceEnvironment(service: service, steps: NoSteps(), labels: RaceLabelStore(defaults: defaults),
-                                  isMyRace: { _ in false }, myName: { "Me" }, markDeleted: { _ in },
-                                  requestDeletion: { _, _ in .sent }, askHealthAccess: {}, now: { self.now })
-        let notifications = NotificationService(center: FakeNotificationCenter(status: .provisional), defaults: defaults)
-        let coordinator = RaceSyncCoordinator(service: service, steps: NoSteps(), notifications: notifications,
-                                              defaults: defaults, clock: { self.now })
+        let env = raceEnv(service, defaults, now: { self.now })
         let r = try race(start: now.addingTimeInterval(-4 * day))
         service.races[r.recordName] = r
         service.joined = [r.recordName]
         service.entries[r.recordName] = [entry("Me", 15_000, in: r), entry("Ann", 9_000, in: r)]
 
+        // On screen: the sync is quiet (no ping), but history is not a ping.
+        env.coordinator.beginLooking(raceRecordName: r.recordName)
         _ = try await RaceSync.refresh(r, env: env)
+        #expect(env.history.entries.map(\.raceRecordName) == [r.recordName], "written by a quiet sync")
         _ = try await RaceSync.refresh(r, env: env)
-        _ = await coordinator.syncRace(named: r.recordName)
+        env.coordinator.endLooking(raceRecordName: r.recordName)
+        _ = await env.coordinator.syncRace(named: r.recordName)
         _ = try await RaceSync.refresh(r, env: env)
         #expect(env.history.entries.map(\.raceRecordName) == [r.recordName])
         #expect(defaults.historyWrites == 1, "written once, not at every refresh")
+    }
+
+    /// A screen environment whose coordinator (on a recording notification
+    /// center) shares `defaults`, as the Debug seed's does.
+    private func raceEnv(_ service: FakeRaceService, _ defaults: UserDefaults,
+                         now: @escaping () -> Date) -> RaceEnvironment {
+        let labels = RaceLabelStore(defaults: defaults)
+        let notifications = NotificationService(center: FakeNotificationCenter(status: .provisional), defaults: defaults)
+        let coordinator = RaceSyncCoordinator(service: service, steps: NoSteps(), notifications: notifications,
+                                              defaults: defaults, labels: labels, clock: now)
+        return RaceEnvironment(service: service, steps: NoSteps(), labels: labels, coordinator: coordinator,
+                               isMyRace: { _ in false }, myName: { "Me" }, markDeleted: { _ in },
+                               requestDeletion: { _, _ in .sent }, askHealthAccess: {}, now: now)
     }
 
     // MARK: Badges

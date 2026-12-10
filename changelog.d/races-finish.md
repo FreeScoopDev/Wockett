@@ -45,3 +45,13 @@
 - Gold, silver and bronze are one design-system colour (`Color.podium`),
   used by challenges' leaderboards and races alike; race times share one
   day/hour/minute split (`RaceWording.split`).
+
+### Fixed
+- Opening a race from a link no longer leaves the Races screen redrawing
+  without end and ignoring taps. The Races screen pushed the race while its
+  own push was still animating; the navigation stack rebuilt the Races
+  screen on every update during that animation, each rebuild changed it
+  again, and the push never finished. The hub now pushes it through an
+  Equatable wrapper, so a rebuild with the same link changes nothing.
+- A podium step shows a finisher's whole time, minutes included, so two
+  finishers in the same hour past the first day no longer read the same.

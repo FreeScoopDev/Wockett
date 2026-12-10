@@ -279,12 +279,12 @@ struct CommunityDataDeletionRun {
         RacePhoneData.clear(defaults: defaults)
         // Votes are gone; the one-time catch-up must never send them again.
         defaults.set(true, forKey: UnsentVoteCatchUp.doneKey)
-        // No race pings or remembered standings for races just deleted or left.
-        raceSync.forgetAll()
         // Races' memory on this phone: private labels, celebrations shown, rematches started.
         for key in [RaceLabelStore.key, RaceFinishMemory.celebratedKey, RaceFinishMemory.rematchKey] {
             defaults.removeObject(forKey: key)
         }
+        // No race pings or remembered standings for races just deleted or left.
+        raceSync.forgetAll()
         return report
     }
 

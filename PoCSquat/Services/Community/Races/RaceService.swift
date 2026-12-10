@@ -339,6 +339,8 @@ final class RaceService: RaceServicing {
             forgetJoin(raceRecordName: race.recordName)
             return nil
         }
+        // A sync cancelled while reading must not save over a newer one.
+        try Task.checkCancellation()
         let record = RaceEntry.updated(stored.record, steps: steps, finishedAt: finishedAt, syncedAt: syncedAt)
         let saved = try await store.save(record)
         return RaceEntry(record: saved.record, race: race, now: now, creator: saved.creator,

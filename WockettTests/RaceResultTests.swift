@@ -179,6 +179,21 @@ struct RaceResultTests {
         #expect(RaceShareCardContent.make(result: result, race: r, standings: built.standings, now: now) == nil)
     }
 
+    @Test func podiumKeepsTheMinutesOfTwoFinishersInsideOneHourPastADay() throws {
+        // 1st and 2nd both finished at 2 d 7 h, 43 minutes apart: the podium
+        // must still tell them apart.
+        let r = try race(start: now.addingTimeInterval(-6 * day), days: 3, target: 20_000)
+        let built = build(r, [
+            entry("Ann", 20_000, in: r, finished: r.startDate.addingTimeInterval(2 * day + 7 * hour + 10 * 60)),
+            entry("Me", 20_400, in: r, finished: r.startDate.addingTimeInterval(2 * day + 7 * hour + 53 * 60)),
+            entry("Bo", 14_000, in: r)
+        ])
+        let result = try #require(built.result)
+        let figures = result.podium.map { RaceResultWording.podiumFigure($0, locale: us) }
+        #expect(figures == ["2 d 7 h 10 min", "2 d 7 h 53 min", "14,000 steps"])
+        #expect(figures[0] != figures[1])
+    }
+
     @Test func finishersReadByTheirTimeAndOthersByTheirSteps() throws {
         // Final: Ann finished first in fewer steps than my running total;
         // Bo never finished.
@@ -191,7 +206,7 @@ struct RaceResultTests {
         let result = try #require(built.result)
         #expect(result.podium.map(\.place) == [1, 2, 3])
         // The podium shows what decided each place, never a bigger total under a lower place.
-        #expect(result.podium.map { RaceResultWording.podiumFigure($0, locale: us) } == ["1 d 20 h", "2 d 7 h", "14,000 steps"])
+        #expect(result.podium.map { RaceResultWording.podiumFigure($0, locale: us) } == ["1 d 20 h 5 min", "2 d 7 h 53 min", "14,000 steps"])
         #expect(RaceResultWording.spokenPodium(result.podium, locale: us)
                 == "1st, Ann, finished in 1 day 20 hours 5 minutes. 2nd, You, finished in 2 days 7 hours 53 minutes. 3rd, Bo, 14,000 steps.")
         let mine = try #require(result.mine)
@@ -313,8 +328,13 @@ struct RaceResultTests {
                                   claimName: { "BraveOtter42" }, defaults: defaults)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "Europe/London"))
+        let labels = RaceLabelStore(defaults: defaults)
+        let coordinator = RaceSyncCoordinator(
+            service: service, steps: NoSteps(),
+            notifications: NotificationService(center: FakeNotificationCenter(status: .provisional), defaults: defaults),
+            defaults: defaults, labels: labels, clock: { self.now })
         let env = RaceEnvironment(
-            service: service, steps: NoSteps(), labels: RaceLabelStore(defaults: defaults),
+            service: service, steps: NoSteps(), labels: labels, coordinator: coordinator,
             isMyRace: { moderation.isMine($0.author) }, myName: { "BraveOtter42" },
             markDeleted: { _ in }, requestDeletion: { _, _ in .sent },
             askHealthAccess: {}, now: { self.now }, calendar: calendar)
@@ -327,6 +347,8 @@ struct RaceResultTests {
         #expect(RaceRematch.lengthDays(made) == 5)
         #expect(made.startDate == RaceCreateModel.defaultStart(now: now, calendar: calendar))
         #expect(service.joinedRaceNames.contains(made.recordName))
+        // The rematch goes through the normal create, so the coordinator knows it (didJoin).
+        #expect(coordinator.memory.record(made.recordName) != nil)
         let mine = try await service.fetchEntries(for: made, now: now)
         #expect(mine.map(\.emoji) == ["🦉"])
         #expect(RaceFinishMemory(defaults: defaults).rematch(of: old.recordName) == made.recordName)

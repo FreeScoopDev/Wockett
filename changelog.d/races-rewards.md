@@ -39,5 +39,6 @@
   screen on every update during that animation, each rebuild changed it
   again, and the push never finished. The hub now pushes it through an
   Equatable wrapper, so a rebuild with the same link changes nothing. The
-  race history is also covered by a test that both syncs write a final race
-  once, not at every refresh.
+  race history is also covered by a test that the screens' refreshes and a
+  background sync, all through the one coordinator, write a final race once,
+  not at every refresh.
