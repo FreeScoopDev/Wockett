@@ -81,8 +81,8 @@ enum CommunityDataDeletion {
 
     static let title = "Delete my community data"
     static let confirmTitle = "Delete all your community data?"
-    static let confirmMessage = "This removes everything you shared in Community, for everyone: routes, posts, challenge and race entries, challenges only you are in, races that haven't started or only you are in, likes and Wocketts, and your community name. Your race history, racer labels and race standings on this iPhone are cleared too. Your walks and pets stay. It can't be undone."
-    static let explanation = "Deletes everything your iCloud account shared in Community, and clears your race history, racer labels and race standings on this iPhone. Your walks, pets and routes on this iPhone stay."
+    static let confirmMessage = "This removes everything you shared in Community, for everyone: routes, posts, challenge and race entries, challenges only you are in, races that haven't started or only you are in, likes and Wocketts, and your community name. Race labels and finishes kept on this iPhone go too. So do your race history and race standings there. Your walks and pets stay. It can't be undone."
+    static let explanation = "Deletes everything your iCloud account shared in Community. Your walks, pets and routes on this iPhone stay."
     /// "Trail nominations" is "Nominate this trail"; "trail suggestions" is
     /// kept for the later "suggest a missing trail" (terms patch, 2026-10-15).
     static let undeletableNote = "Reports and trail nominations you sent, and your trail reports, can't be deleted from the app: only the Wockett team can see them. Email us with your identifier to have them removed."
@@ -275,12 +275,16 @@ struct CommunityDataDeletionRun {
             report.results.append(result ?? CommunityDataKindResult(
                 kind: kind, failures: ["That took too long. Check your connection and try again."]))
         }
-        // Races (slice R5): the race history and private labels on this phone.
+        // Races (slice R5): the race history on this phone.
         RacePhoneData.clear(defaults: defaults)
         // Votes are gone; the one-time catch-up must never send them again.
         defaults.set(true, forKey: UnsentVoteCatchUp.doneKey)
         // No race pings or remembered standings for races just deleted or left.
         raceSync.forgetAll()
+        // Races' memory on this phone: private labels, celebrations shown, rematches started.
+        for key in [RaceLabelStore.key, RaceFinishMemory.celebratedKey, RaceFinishMemory.rematchKey] {
+            defaults.removeObject(forKey: key)
+        }
         return report
     }
 

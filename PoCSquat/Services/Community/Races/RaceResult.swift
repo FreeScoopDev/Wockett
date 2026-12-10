@@ -67,12 +67,16 @@ struct RaceResult: Equatable {
     let myPlaceSettled: Bool
 
     /// The share card is offered once the viewer's place is settled; never
-    /// for "nobody joined", and never to someone who isn't racing.
-    var offersShareCard: Bool { mine != nil && kind != .nobodyJoined && myPlaceSettled }
+    /// for "nobody joined", and never to someone who isn't racing (or left
+    /// the race, perhaps on another phone).
+    var offersShareCard: Bool { isRacing && kind != .nobodyJoined && myPlaceSettled }
 
     /// Rematch is offered from an ended result (final or provisional) to
-    /// anyone who raced; not while the race is still going.
-    var offersRematch: Bool { mine != nil && kind != .stillRacing }
+    /// anyone who raced to the end; not while the race is still going.
+    var offersRematch: Bool { isRacing && kind != .stillRacing }
+
+    /// The viewer is in the race and hasn't left it.
+    private var isRacing: Bool { mine.map { !$0.hasLeft } ?? false }
 
     /// The result to show, or nil when there is none yet: before the end,
     /// unless the viewer has already crossed the line.
@@ -134,8 +138,7 @@ enum RaceResultWording {
     /// How long a finisher took: "14 h 3 min", "2 d 4 h 12 min", "45 min",
     /// "under a minute". Days, hours and minutes, each left out when zero.
     static func timeTaken(_ seconds: TimeInterval) -> String {
-        let minutes = Int(max(0, seconds) / 60)
-        let days = minutes / 1_440, hours = (minutes % 1_440) / 60, mins = minutes % 60
+        let (days, hours, mins) = RaceWording.split(seconds)
         var parts: [String] = []
         if days > 0 { parts.append("\(days) d") }
         if hours > 0 { parts.append("\(hours) h") }
@@ -145,8 +148,7 @@ enum RaceResultWording {
 
     /// "1 hour 2 minutes"-style words for VoiceOver.
     static func spokenTimeTaken(_ seconds: TimeInterval) -> String {
-        let minutes = Int(max(0, seconds) / 60)
-        let days = minutes / 1_440, hours = (minutes % 1_440) / 60, mins = minutes % 60
+        let (days, hours, mins) = RaceWording.split(seconds)
         func unit(_ count: Int, _ word: String) -> String { "\(count) \(word)\(count == 1 ? "" : "s")" }
         var parts: [String] = []
         if days > 0 { parts.append(unit(days, "day")) }
@@ -216,32 +218,61 @@ enum RaceResultWording {
         }
     }
 
-    /// "22,640 steps · 1 d 14 h", "· left" for a racer who left.
+    /// Under a row's name. A finisher's place came from their time, so the
+    /// time leads and the running total follows as today's figure:
+    /// "Finished in 5 d 7 h 53 min · 56,300 steps now". Anyone else was
+    /// placed by steps: "14,000 steps". "· left" for a racer who left.
     static func racerDetail(_ racer: RaceResultRacer, locale: Locale = .current) -> String {
-        var parts = [RaceWording.steps(racer.steps, locale: locale)]
-        if let time = racer.timeTaken { parts.append(timeTaken(time)) }
+        var parts: [String]
+        if let time = racer.timeTaken {
+            parts = ["Finished in \(timeTaken(time))", "\(RaceWording.steps(racer.steps, locale: locale)) now"]
+        } else {
+            parts = [RaceWording.steps(racer.steps, locale: locale)]
+        }
         if racer.hasLeft { parts.append("left") }
         return parts.joined(separator: " · ")
     }
 
-    /// What VoiceOver says for one racer: place, name, label, steps, time, left.
+    /// What VoiceOver says for one racer, in the row's order: place, name,
+    /// label, then the finish time and today's total, or the steps; left.
     static func spoken(_ racer: RaceResultRacer, tied: Bool, locale: Locale = .current) -> String {
         var parts = ["\(tied ? "Tied " : "")\(RaceWording.ordinal(racer.place))", racer.name]
         if let label = racer.label { parts.append(label) }
-        parts.append(RaceWording.steps(racer.steps, locale: locale))
-        if let time = racer.timeTaken { parts.append("finished in \(spokenTimeTaken(time))") }
+        if let time = racer.timeTaken {
+            parts.append("finished in \(spokenTimeTaken(time))")
+            parts.append("\(RaceWording.steps(racer.steps, locale: locale)) now")
+        } else {
+            parts.append(RaceWording.steps(racer.steps, locale: locale))
+        }
         if racer.hasLeft { parts.append("left the race") }
         return parts.joined(separator: ", ")
     }
 
-    /// The podium as one sentence: "1st, You. 2nd, BraveOtter42. 3rd, tied, A and B."
-    static func spokenPodium(_ podium: [RacePodiumStep]) -> String {
+    /// The figure under a podium step, the one its place was decided by: a
+    /// finisher's time ("5 d 7 h"), else the steps ("14,000 steps"). Tied
+    /// racers share a step, and with it the figure.
+    static func podiumFigure(_ step: RacePodiumStep, locale: Locale = .current) -> String {
+        guard let racer = step.racers.first else { return "" }
+        if let time = racer.timeTaken { return RaceWording.span(time) }
+        return RaceWording.steps(racer.steps, locale: locale)
+    }
+
+    /// `podiumFigure` for VoiceOver: "finished in 5 days 7 hours 53 minutes", "14,000 steps".
+    static func spokenPodiumFigure(_ step: RacePodiumStep, locale: Locale = .current) -> String {
+        guard let racer = step.racers.first else { return "" }
+        if let time = racer.timeTaken { return "finished in \(spokenTimeTaken(time))" }
+        return RaceWording.steps(racer.steps, locale: locale)
+    }
+
+    /// The podium as one sentence, with what each step shows:
+    /// "1st, You, finished in 2 days. 2nd, tied, A and B, 15,000 steps."
+    static func spokenPodium(_ podium: [RacePodiumStep], locale: Locale = .current) -> String {
         podium.map { step in
             let names = step.racers.map(\.name)
             let joined = names.count > 1
                 ? "tied, " + names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "")
                 : (names.first ?? "")
-            return "\(RaceWording.ordinal(step.place)), \(joined)."
+            return "\(RaceWording.ordinal(step.place)), \(joined), \(spokenPodiumFigure(step, locale: locale))."
         }.joined(separator: " ")
     }
 }

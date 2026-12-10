@@ -78,6 +78,8 @@ struct RaceCelebrationView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
+        // The two-finger scrub closes it, like any modal.
+        .accessibilityAction(.escape, onClose)
         .accessibilityIdentifier("race.celebration")
         .sensoryFeedback(.success, trigger: shown)
         .onAppear {
