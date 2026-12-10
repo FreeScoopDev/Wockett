@@ -159,6 +159,24 @@ struct RacesListView: View {
     }
 }
 
+/// The Races screen as the Community hub pushes it. Equatable, so a run of
+/// the hub's destination closure with the same link builds nothing new.
+/// The stack runs that closure again on every update while a push is
+/// animating, and a new `RacesListView` value (its model is made in `init`)
+/// always differs from the last, so its body ran, which updated the stack,
+/// which ran the closure again. A race link pushes the race from the Races
+/// screen as soon as it has it, during the Races screen's own push (at once
+/// from the Debug seed): the push never finished, the screen redrew without
+/// end and stopped taking taps (2026-12-10).
+struct RacesListDestination: View, Equatable {
+    var openRaceID: String?
+    var startCreating = false
+
+    var body: some View {
+        RacesListView(openRaceID: openRaceID, startCreating: startCreating)
+    }
+}
+
 /// One race to open. Its own `id`, so the same race opened twice is a new push.
 struct RaceOpen: Identifiable, Hashable {
     let id = UUID()

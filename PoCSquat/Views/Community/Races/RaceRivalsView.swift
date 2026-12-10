@@ -67,8 +67,7 @@ struct RaceRewardsSummary: Equatable {
 /// The Races screen's rewards: races won and the streak, then Rivals.
 /// Nothing before the first final race. Read again whenever `refresh`
 /// changes (the screen's races after a load), outside the body: Community's
-/// hide check reads observable state, and reading it in the body re-rendered
-/// the screen without end.
+/// hide check reads observable state, which the body should not depend on.
 struct RaceRewardsSection<Token: Equatable>: View {
     let env: RaceEnvironment
     let refresh: Token

@@ -29,3 +29,13 @@
   never counts. Badge Hunter keeps counting only the badges it counted
   before, so its rule is unchanged. The Debug seed (`-WKTRaceDemo`) adds
   seven past races so the rewards show on a Simulator.
+
+### Fixed
+- Opening a race from a link no longer leaves the Races screen redrawing
+  without end and ignoring taps. The Races screen pushed the race while its
+  own push was still animating; the navigation stack rebuilt the Races
+  screen on every update during that animation, each rebuild changed it
+  again, and the push never finished. The hub now pushes it through an
+  Equatable wrapper, so a rebuild with the same link changes nothing. The
+  race history is also covered by a test that both syncs write a final race
+  once, not at every refresh.

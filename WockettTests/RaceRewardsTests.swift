@@ -177,6 +177,32 @@ struct RaceRewardsTests {
         #expect(env.history.entries.map(\.myPlace) == [2])
     }
 
+    /// Both syncs pass through `observe` for the same race: the screens'
+    /// refresh (every time the Races screen or a race opens) and the
+    /// coordinator (background and `syncRace`). One entry, and one write of
+    /// the history, however many times either runs once the race is final.
+    @Test func bothSyncsWriteAFinalRaceOnceByItsRecordName() async throws {
+        let defaults = try #require(CountingDefaults(suiteName: "RaceRewardsTests-\(UUID().uuidString)"))
+        let service = FakeRaceService()
+        let env = RaceEnvironment(service: service, steps: NoSteps(), labels: RaceLabelStore(defaults: defaults),
+                                  isMyRace: { _ in false }, myName: { "Me" }, markDeleted: { _ in },
+                                  requestDeletion: { _, _ in .sent }, askHealthAccess: {}, now: { self.now })
+        let notifications = NotificationService(center: FakeNotificationCenter(status: .provisional), defaults: defaults)
+        let coordinator = RaceSyncCoordinator(service: service, steps: NoSteps(), notifications: notifications,
+                                              defaults: defaults, clock: { self.now })
+        let r = try race(start: now.addingTimeInterval(-4 * day))
+        service.races[r.recordName] = r
+        service.joined = [r.recordName]
+        service.entries[r.recordName] = [entry("Me", 15_000, in: r), entry("Ann", 9_000, in: r)]
+
+        _ = try await RaceSync.refresh(r, env: env)
+        _ = try await RaceSync.refresh(r, env: env)
+        _ = await coordinator.syncRace(named: r.recordName)
+        _ = try await RaceSync.refresh(r, env: env)
+        #expect(env.history.entries.map(\.raceRecordName) == [r.recordName])
+        #expect(defaults.historyWrites == 1, "written once, not at every refresh")
+    }
+
     // MARK: Badges
 
     @Test func finishedAndWinBadgesAtTheirThresholds() throws {
@@ -323,6 +349,15 @@ struct RaceRewardsTests {
     // MARK: Fakes
 
     private struct Offline: Error {}
+
+    /// Counts writes of the race history.
+    private final class CountingDefaults: UserDefaults, @unchecked Sendable {
+        var historyWrites = 0
+        override func set(_ value: Any?, forKey key: String) {
+            if key == RaceHistoryStore.key { historyWrites += 1 }
+            super.set(value, forKey: key)
+        }
+    }
 
     private struct NoSteps: RaceStepSource {
         func stepBuckets(from start: Date, to end: Date) async throws -> [StepBucket] { [] }
