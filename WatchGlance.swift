@@ -51,12 +51,16 @@ nonisolated struct WatchGlanceSnapshot: Codable, Equatable, Sendable {
     var madeAt: Date
     /// Up to `maxPets`, most steps today first, then the phone's list order.
     var pets: [WatchGlancePet]
+    /// The race that matters most to this person (feat/races-watch), as the
+    /// phone last synced it; nil with no running or upcoming race. Optional,
+    /// so a watch or phone from before races reads the other's payloads.
+    var race: WatchRaceSummary? = nil
 
     /// Builds the snapshot from what the phone knows. `pets` come in the
     /// phone's list order; they are sorted by steps (a tie keeps list
     /// order) and capped at `maxPets`.
     static func make(steps: Int?, goal: Int, pets: [WatchGlancePet], dayStart: Date,
-                     now: Date, calendar: Calendar = .current) -> WatchGlanceSnapshot {
+                     now: Date, calendar: Calendar = .current, race: WatchRaceSummary? = nil) -> WatchGlanceSnapshot {
         let ranked = pets.enumerated()
             .sorted { $0.element.steps != $1.element.steps ? $0.element.steps > $1.element.steps : $0.offset < $1.offset }
             .prefix(maxPets)
@@ -66,7 +70,8 @@ nonisolated struct WatchGlanceSnapshot: Codable, Equatable, Sendable {
         let petsUntil = calendar.date(byAdding: .day, value: 1, to: midnight) ?? midnight.addingTimeInterval(86_400)
         return WatchGlanceSnapshot(steps: steps.map { max(0, $0) }, goal: max(0, goal),
                                    day: dayKey(dayStart, calendar: calendar),
-                                   stepsUntil: stepsUntil, petsUntil: petsUntil, madeAt: now, pets: Array(ranked))
+                                   stepsUntil: stepsUntil, petsUntil: petsUntil, madeAt: now, pets: Array(ranked),
+                                   race: race)
     }
 
     static func dayKey(_ date: Date, calendar: Calendar) -> String {
@@ -90,6 +95,56 @@ nonisolated struct WatchGlanceSnapshot: Codable, Equatable, Sendable {
         guard let b else { return a }
         return b.madeAt > a.madeAt ? b : a
     }
+}
+
+extension WatchGlanceSnapshot {
+    enum CodingKeys: String, CodingKey {
+        case steps, goal, day, stepsUntil, petsUntil, madeAt, pets, race
+    }
+
+    /// As the synthesized decoder, except that a race this build cannot read
+    /// (a newer phone's) is dropped, never the steps and pets with it.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        steps = try container.decodeIfPresent(Int.self, forKey: .steps)
+        goal = try container.decode(Int.self, forKey: .goal)
+        day = try container.decode(String.self, forKey: .day)
+        stepsUntil = try container.decode(Date.self, forKey: .stepsUntil)
+        petsUntil = try container.decode(Date.self, forKey: .petsUntil)
+        madeAt = try container.decode(Date.self, forKey: .madeAt)
+        pets = try container.decode([WatchGlancePet].self, forKey: .pets)
+        race = try? container.decodeIfPresent(WatchRaceSummary.self, forKey: .race)
+    }
+}
+
+// MARK: - The race that matters (feat/races-watch)
+
+/// One race as the watch shows it: the running race with the nearest
+/// deadline, else the next upcoming one (chosen on the phone,
+/// `RaceWatchPick`). Only these fields go: no racer's name, no record name.
+/// The steps are what the phone last synced, not live watch steps.
+nonisolated struct WatchRaceSummary: Codable, Equatable, Sendable {
+    enum Phase: String, Codable, Sendable {
+        case upcoming, running
+    }
+
+    var title: String
+    var emoji: String
+    /// My steps since the start, as last synced.
+    var steps: Int
+    var target: Int
+    /// My place (1-based); nil before the start.
+    var place: Int?
+    /// Another racer shares my place exactly.
+    var placeTied: Bool
+    /// Racers in the race, me included.
+    var racers: Int
+    /// The phase when it was computed (the watch moves on by the dates).
+    var phase: Phase
+    var start: Date
+    var deadline: Date
+    /// When the phone worked these numbers out (its last sync of the race).
+    var computedAt: Date
 }
 
 // MARK: - Wire format
@@ -318,12 +373,150 @@ nonisolated enum WatchGlanceDisplay {
     }
 }
 
+// MARK: - What the Race complication and row show (feat/races-watch)
+
+nonisolated enum WatchRaceDisplay {
+    /// Numbers older than this are drawn dimmed with their age, not as current.
+    static let staleAfter: TimeInterval = 3 * 3_600
+    static let placeholderText = "No race right now"
+    static let placeholderDetail = "Races you join on your iPhone show here."
+
+    /// Where the race stands at a moment, from its dates (the summary's
+    /// phase was right only when it was computed).
+    enum Moment: Equatable, Sendable {
+        case upcoming, running, ended
+    }
+
+    struct Glance: Equatable, Sendable {
+        var race: WatchRaceSummary
+        var moment: Moment
+        /// Older than `staleAfter`: dimmed, with its age.
+        var stale: Bool
+    }
+
+    /// Nil: no race, the placeholder.
+    static func glance(_ snapshot: WatchGlanceSnapshot?, now: Date) -> Glance? {
+        guard let race = snapshot?.race else { return nil }
+        return Glance(race: race, moment: moment(race, now: now), stale: isStale(race, now: now))
+    }
+
+    static func moment(_ race: WatchRaceSummary, now: Date) -> Moment {
+        if now >= race.deadline { return .ended }
+        return now < race.start ? .upcoming : .running
+    }
+
+    static func isStale(_ race: WatchRaceSummary, now: Date) -> Bool {
+        now.timeIntervalSince(race.computedAt) > staleAfter
+    }
+
+    /// The ring: my steps over the target, 0...1.
+    static func fraction(steps: Int, target: Int) -> Double {
+        guard target > 0 else { return 0 }
+        return min(1, max(0, Double(steps) / Double(target)))
+    }
+
+    /// "2nd", or "=2nd" on an exact tie; nil without a place (not started).
+    /// English ordinals whatever the region, like the phone's race pings.
+    static func place(_ place: Int?, tied: Bool) -> String? {
+        guard let place, place > 0 else { return nil }
+        return (tied ? "=" : "") + ordinal(place)
+    }
+
+    /// "2nd of 5", or "Tied 2nd of 5"; nil without a place.
+    static func placeLine(_ race: WatchRaceSummary) -> String? {
+        guard let place = race.place, place > 0 else { return nil }
+        return (race.placeTied ? "Tied " : "") + "\(ordinal(place)) of \(race.racers)"
+    }
+
+    static func ordinal(_ value: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.numberStyle = .ordinal
+        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+    }
+
+    /// "2d 5h left", "5h left", "40m left"; "Starts in 3h"; "Ended".
+    static func timeLine(_ race: WatchRaceSummary, now: Date) -> String {
+        switch moment(race, now: now) {
+        case .ended: return "Ended"
+        case .upcoming: return "Starts in \(span(race.start.timeIntervalSince(now)))"
+        case .running: return "\(span(race.deadline.timeIntervalSince(now))) left"
+        }
+    }
+
+    /// Whole days and hours, hours and minutes under a day, minutes under
+    /// an hour (at least 1m), rounded down.
+    static func span(_ interval: TimeInterval) -> String {
+        let minutes = max(1, Int(interval / 60))
+        let days = minutes / 1_440, hours = (minutes % 1_440) / 60, mins = minutes % 60
+        if days > 0 { return hours > 0 ? "\(days)d \(hours)h" : "\(days)d" }
+        if hours > 0 { return mins > 0 && hours < 3 ? "\(hours)h \(mins)m" : "\(hours)h" }
+        return "\(mins)m"
+    }
+
+    /// "As of 4h ago": how old the numbers are (they are the phone's last
+    /// sync, never live). "As of now" under a minute.
+    static func ageLine(_ race: WatchRaceSummary, now: Date) -> String {
+        let age = now.timeIntervalSince(race.computedAt)
+        return age < 60 ? "As of now" : "As of \(span(age)) ago"
+    }
+
+    /// "4h": the numbers' age, short, for the circular complication's centre.
+    static func shortAge(_ race: WatchRaceSummary, now: Date) -> String {
+        span(now.timeIntervalSince(race.computedAt))
+    }
+
+    /// The circular complication's centre: the age when stale (it is dimmed
+    /// with its age), else my place; nil (the emoji) before the start.
+    static func circularCentre(_ glance: Glance, now: Date) -> String? {
+        if glance.stale { return shortAge(glance.race, now: now) }
+        guard glance.moment != .upcoming else { return nil }
+        return place(glance.race.place, tied: glance.race.placeTied)
+    }
+
+    /// The rectangular complication's big line: "Starts in 3h" before the
+    /// start (no "0" beside an empty ring; the emoji is on the title line),
+    /// else my place, else my steps.
+    static func rectangularHeadline(_ glance: Glance, now: Date) -> String {
+        let race = glance.race
+        if glance.moment == .upcoming { return timeLine(race, now: now) }
+        return place(race.place, tied: race.placeTied) ?? WatchGlanceDisplay.compactCount(race.steps)
+    }
+
+    /// "As of 2:05 PM" (today), else "As of Tue 2:05 PM": the clock time of
+    /// the phone's last sync, for the Watch app's Race row.
+    static func asOfLine(_ race: WatchRaceSummary, now: Date, calendar: Calendar = .current,
+                         locale: Locale = .current) -> String {
+        var style = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar,
+                                     timeZone: calendar.timeZone)
+        if !calendar.isDate(race.computedAt, inSameDayAs: now) { style = style.weekday(.abbreviated) }
+        return "As of \(race.computedAt.formatted(style))"
+    }
+
+    /// "1,240 of 50,000 steps".
+    static func stepsLine(_ race: WatchRaceSummary, locale: Locale = .current) -> String {
+        "\(WatchGlanceDisplay.count(race.steps, locale: locale)) of \(WatchGlanceDisplay.count(race.target, locale: locale)) steps"
+    }
+
+    /// The timeline: now, then every 15 minutes for the next 6 hours (the
+    /// time left and the age move on), plus the start, the deadline and the
+    /// moment the numbers go stale while still ahead. One entry with no race.
+    static func entryDates(_ snapshot: WatchGlanceSnapshot?, now: Date) -> [Date] {
+        guard let race = snapshot?.race else { return [now] }
+        let steps = (1...24).map { now.addingTimeInterval(Double($0) * 15 * 60) }
+        let moments = [race.start, race.deadline, race.computedAt.addingTimeInterval(staleAfter + 1)]
+        let ahead = Set((steps + moments).filter { $0 > now && $0 <= race.deadline.addingTimeInterval(1) })
+        return [now] + ahead.sorted()
+    }
+}
+
 // MARK: - Widget kinds and the launcher's link
 
 nonisolated enum WatchWidgetKind {
     static let steps = "WockettWatchSteps"
     static let pets = "WockettWatchPets"
     static let start = "WockettWatchStart"
+    static let race = "WockettWatchRace"
 }
 
 /// The Start launcher opens the Watch app with this link; the app shows its
@@ -331,6 +524,7 @@ nonisolated enum WatchWidgetKind {
 nonisolated enum WatchWidgetLink {
     static let scheme = "wockettwatch"
     static let startHost = "start"
+    static let raceHost = "race"
 
     static var start: URL? {
         var parts = URLComponents()
@@ -341,5 +535,17 @@ nonisolated enum WatchWidgetLink {
 
     static func isStart(_ url: URL) -> Bool {
         url.scheme == scheme && url.host == startHost
+    }
+
+    /// The Race complication opens the Watch app at its Race row.
+    static var race: URL? {
+        var parts = URLComponents()
+        parts.scheme = scheme
+        parts.host = raceHost
+        return parts.url
+    }
+
+    static func isRace(_ url: URL) -> Bool {
+        url.scheme == scheme && url.host == raceHost
     }
 }

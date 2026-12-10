@@ -90,6 +90,11 @@ final class RaceSyncCoordinator {
     /// A racer's private label on this phone, by account (`RaceLabelStore`
     /// in the app, the same store the screens write).
     var labelFor: (String) -> String?
+    /// Told of every race view built and every race let go (nil), with
+    /// whether my steps were read this sync and `now`: the watch's race (R7).
+    var onRaceView: ((String, RaceSyncView?, _ myStepsRead: Bool, Date) -> Void)?
+    /// Told when `forgetAll` drops every race (community data deletion).
+    var onForgetAll: (() -> Void)?
     private let clock: () -> Date
 
     /// The sync running for each race, with a token so a finished sync
@@ -302,7 +307,9 @@ final class RaceSyncCoordinator {
             }
             guard joined else {
                 let entries = try await service.fetchEntries(for: race, now: now)
-                return .notJoined(view(race, entries, now: now))
+                let result = view(race, entries, now: now)
+                tellWatch(result, myStepsRead: true, token: token, now: now)
+                return .notJoined(result)
             }
             let info = RaceSyncInfo(race)
             memory.update(name, info: info) { $0.lastAttempt = now }
@@ -310,7 +317,9 @@ final class RaceSyncCoordinator {
             if now < race.startDate {
                 await scheduleReminders(name, info: info, iFinished: false, now: now)
                 let entries = try await service.fetchEntries(for: race, now: now)
-                return .upcoming(view(race, entries, now: now))
+                let result = view(race, entries, now: now)
+                tellWatch(result, myStepsRead: true, token: token, now: now)
+                return .upcoming(result)
             }
 
             // Health is unreadable while the phone is locked, which is when
@@ -342,6 +351,8 @@ final class RaceSyncCoordinator {
             var result = view(race, entries, now: now)
             result.myTally = tally
             try checkCurrent(name, token)
+            // Before `record`, so a looked-at (quiet) sync still updates the watch.
+            tellWatch(result, myStepsRead: tally != nil, token: token, now: now)
             await record(result, info: info, myStepsRead: tally != nil, token: token, now: now)
             return tally == nil ? .stepsUnreadable(result) : .synced(result)
         } catch {
@@ -358,6 +369,15 @@ final class RaceSyncCoordinator {
         RaceSyncView(race: race, entries: entries,
                      standings: RaceStandings.compute(race: race, entries: entries, now: now,
                                                       isMine: service.isMine))
+    }
+
+    /// Hands a built view to `onRaceView` (the watch's race, R7), only while
+    /// the sync is still the race's own: a cancelled or replaced one tells
+    /// the watch nothing. Quiet (looked-at) syncs still tell it.
+    private func tellWatch(_ view: RaceSyncView, myStepsRead: Bool, token: UUID, now: Date) {
+        let name = view.race.recordName
+        guard isCurrent(name, token) else { return }
+        onRaceView?(name, view, myStepsRead, now)
     }
 
     /// Compares with the last standings, stores the new ones, pings, and
@@ -514,12 +534,14 @@ final class RaceSyncCoordinator {
         Set(memory.records.keys).union(service.joinedRaceNames).forEach(cancelScheduled)
         memory.removeAll()
         settings.clearMutes()
+        onForgetAll?()
     }
 
     /// The race is over for this phone (final, vanished, left): scheduled
     /// pings, standings and mute go. `done` keeps a joined race from being
     /// synced again, which is what makes "result final" ping once.
     private func finish(_ name: String, done: Bool) {
+        onRaceView?(name, nil, true, clock())
         cancelScheduled(name)
         memory.forget(name)
         settings.setMuted(false, raceRecordName: name)
