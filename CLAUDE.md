@@ -319,6 +319,20 @@ way unless there's a strong reason; adding the first one is a real decision.
   that has activities. `RecapCard` keeps fixed point sizes and the dark
   palette like `ActivitySummaryCard`, and Share renders that same view at
   1080 × 1440 px with the image alone: no caption, no link, no upload.
+- **Races** (step races between friends, joined by link only; design in the
+  specs repo, `Wockett/feat/races.md`) live in
+  `PoCSquat/Services/Community/Races/`. R1 (2026-12-10) is the core, no
+  screen: `RaceRules.swift` (presets, limits, `RaceDraft.problems(now:)`,
+  `RaceJoinWindow`), `RaceRecords.swift` (`Race`, `RaceEntry`: defensive
+  reading; an entry above 100,000 steps a day since the start is dropped),
+  `RaceSteps.swift` (`RaceStepTally`, the crossing moment, `RaceStepSource`
+  and `HealthKitRaceStepSource`, the only Health read Races makes: 5-minute
+  cumulative-sum buckets from the race start, hand-entered samples left
+  out), `RaceStandings.swift` (places, ties, provisional and final result,
+  "nobody joined") and `RaceService.swift` (`RaceServicing`, on a
+  `RaceRecordStore`; `InMemoryRaceRecordStore` is the fake and what
+  `RaceService.shared` uses under tests). Everything takes `now`. There is
+  no query that lists races: one is opened only by its record name.
 - **The website's help page is generated.** Edit `Help/HelpGuide.json` (copy, ids,
   screenshots, What's new), run `python3 scripts/help_page.py`, and commit both;
   never hand-edit `docs/help.html`. `--check` fails if they disagree, and runs in

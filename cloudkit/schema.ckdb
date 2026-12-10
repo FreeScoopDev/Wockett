@@ -255,6 +255,44 @@ DEFINE SCHEMA
         GRANT READ, CREATE, WRITE TO Moderator
     );
 
+    RECORD TYPE Race (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE QUERYABLE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        authorName      STRING,
+        emoji           STRING,
+        endDate         TIMESTAMP,
+        startDate       TIMESTAMP,
+        targetSteps     INT64,
+        title           STRING,
+        GRANT READ, WRITE TO Moderator,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE RaceEntry (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE QUERYABLE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        displayName     STRING,
+        emoji           STRING,
+        finishedAt      TIMESTAMP,
+        raceRecordName  STRING QUERYABLE,
+        steps           INT64,
+        syncedAt        TIMESTAMP,
+        GRANT READ, WRITE TO Moderator,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
     RECORD TYPE SharePrivacyOffset (
         "___createTime" TIMESTAMP,
         "___createdBy"  REFERENCE,
