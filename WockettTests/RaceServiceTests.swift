@@ -452,15 +452,35 @@ struct RaceServiceTests {
         #expect(h.service.joinedRaceNames == [race.recordName], "a race that wasn't deleted is still remembered")
     }
 
-    @Test func forgetJoinAndForgetAllJoinsTouchOnlyThisPhone() async throws {
+    @Test func afterTheStartDeleteRaceRefusesWhenSomeoneJoinedSinceTheLastLook() async throws {
+        let h = harness()
+        let (race, _) = try await h.service.createRace(draft(), racerEmoji: "🦦", calendar: .current, now: now)
+        // Joined after the creator's screen last refreshed.
+        h.store.insert(RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "Racer0", emoji: "🐕",
+                                           now: race.startDate), creator: "_racer0")
+        let before = h.store.recordNames
+        await #expect(throws: RaceDeletionRefusal.othersJoined(others: 1)) {
+            try await h.service.deleteRace(race, now: race.startDate.addingTimeInterval(60))
+        }
+        #expect(h.store.recordNames == before, "nothing is deleted")
+        #expect(h.service.joinedRaceNames == [race.recordName])
+    }
+
+    @Test func afterTheStartTheCreatorAloneStillDeletes() async throws {
+        let h = harness()
+        let (race, _) = try await h.service.createRace(draft(), racerEmoji: "🦦", calendar: .current, now: now)
+        try await h.service.deleteRace(race, now: race.startDate.addingTimeInterval(60))
+        #expect(h.store.recordNames.isEmpty)
+        #expect(h.service.joinedRaceNames.isEmpty)
+    }
+
+    @Test func forgetJoinTouchesOnlyThisPhone() async throws {
         let h = harness()
         let (first, _) = try await h.service.createRace(draft(), racerEmoji: "🦦", calendar: .current, now: now)
         let (second, _) = try await h.service.createRace(draft(), racerEmoji: "🦦", calendar: .current, now: now)
         let records = h.store.recordNames
         h.service.forgetJoin(raceRecordName: first.recordName)
         #expect(h.service.joinedRaceNames == [second.recordName])
-        h.service.forgetAllJoins()
-        #expect(h.service.joinedRaceNames.isEmpty)
         #expect(h.store.recordNames == records, "forgetting deletes nothing")
     }
 
