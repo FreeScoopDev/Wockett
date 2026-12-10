@@ -183,3 +183,27 @@ test('equal timestamps give the same answer whatever order the records arrive in
   assert.deepEqual(names(q), names([...q].reverse()));
   assert.deepEqual(names([q[1], q[2], q[0]]), names(q));
 });
+
+// MARK: Races (feat/races-staff-dashboard): the app sends owner requests for races too.
+
+const onRace = (r) => ({ ...r, fields: { ...r.fields, targetType: { value: 'race' } } });
+
+test('an owner asking to delete a race keeps the oldest two per UTC day, as for a challenge', () => {
+  const req = (name, created) => onRace(raw(name, '_owner', 'race1', created, 'ownerRequest'));
+  const kept = onePerReporter([req('q1', T0), req('q2', T0 + 1000), req('q3', T0 + 2000), req('q4', T0 + DAY)]);
+  assert.deepEqual(kept.map((r) => r.recordName).sort(), ['q1', 'q2', 'q4']);
+});
+
+test('an owner request after a dismissal, on a later day, reopens the race', async () => {
+  const req = (name, created) => onRace(raw(name, '_owner', 'race1', created, 'ownerRequest'));
+  const { records } = await pagedQuery(db([req('q1', T0), req('q2', T0 + 2 * DAY)]), { recordType: 'CommunityReport' });
+  const [g] = groupReports(records, [dismissal('race1', T0 + DAY)]);
+  assert.equal(g.open, true);
+  assert.equal(g.type, 'race');
+});
+
+test('"ownerRequest" on a race entry counts as a report: only races and challenges take requests', () => {
+  const forged = (name, created) => ({ ...raw(name, '_a', 'e1', created, 'ownerRequest'),
+    fields: { ...raw(name, '_a', 'e1', created, 'ownerRequest').fields, targetType: { value: 'raceEntry' } } });
+  assert.equal(onePerReporter([forged('f1', T0), forged('f2', T0 + 1000)]).length, 1);
+});
