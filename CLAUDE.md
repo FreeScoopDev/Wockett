@@ -357,6 +357,25 @@ way unless there's a strong reason; adding the first one is a real decision.
   Relaunch with `simctl launch --terminate-running-process`: a plain
   `launch` after `terminate` can foreground a copy iOS already relaunched
   in the background, without the arguments.
+  R3 (2026-12-10) adds background sync and pings: `RaceSyncCoordinator`
+  is the one code path (HealthKit step observer wake, the hourly refresh
+  task, and the screens' foreground refresh via `syncRace(named:)` /
+  `syncAll(trigger: .foreground)`). Per background wake: at most
+  `maxRacesPerWake` (3) races, running first, then ended-not-final, then
+  upcoming within a day (a cancelled race is noticed); inside its own time
+  limit (`RaceTimeLimit`), after the wake's existing work; nothing at all
+  with no joined live race; HealthKit wakes under 15 minutes apart are
+  skipped. `RaceSyncMemory` keeps the last standings per race
+  (`RaceSnapshot`) and a done list, which is what makes "result final"
+  ping once. Pings are decided by the pure `RacePingDecision.decide`
+  (passed at most once per 3 h, first finisher only, nothing on the first
+  sync or while muted/off) and worded by `RacePingCopy` (never "just
+  now"). `RaceNotificationSettings`: the "Race updates" switch
+  (`notif_raceUpdates`, default on) and per-race mutes; muted or off, sync
+  still runs. Joining never prompts for notification permission (quiet
+  delivery from first launch; the full prompt stays with Settings). A tap
+  on a race ping leaves `NotificationService.pendingRaceRecordName`
+  (persisted, `NotificationAction.openRace`).
   R4 (2026-12-10) adds the finish. `RaceResult.swift` (`RaceResult.make`,
   built from the core's standings and `RaceRacerRow`s; podium steps, the
   full order, `offersShareCard` once the viewer's place is settled,
@@ -425,7 +444,11 @@ way unless there's a strong reason; adding the first one is a real decision.
   discards `.accessibilityIdentifier` on `Tab`.
 - **Notifications go through `NotificationService`.** It owns permission,
   categories, and every schedule/cancel, each behind a stable identifier in
-  `NotificationKind`. Don't call `UNUserNotificationCenter` directly outside it;
+  `NotificationKind` (kinds: weekly summary, streak, pet, hydration,
+  auto-pause, route events, checkpoints, water breaks, walk reminders,
+  untracked walk, contribution featured, and `race(RaceNotice, recordName)`:
+  start, passed, finisher, you-finished, ending-soon, final).
+  Don't call `UNUserNotificationCenter` directly outside it;
   the one exception is the delegate assignment at launch. Quiet (`.provisional`)
   delivery is requested once at first launch. The real prompt belongs to moments
   the user asks for something — a Settings toggle, water breaks, a route
