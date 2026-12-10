@@ -30,8 +30,8 @@ protocol RaceRecordStore: AnyObject {
     func save(_ record: CKRecord) async throws -> RaceStoredRecord
     /// Nil when no record has that name.
     func fetch(recordName: String) async throws -> RaceStoredRecord?
-    /// The entries whose `raceRecordName` is `raceRecordName`, at most
-    /// `RaceRules.maxEntriesRead`.
+    /// The entries whose `raceRecordName` is `raceRecordName`, oldest first,
+    /// at most `RaceRules.maxEntriesRead`.
     func entries(raceRecordName: String) async throws -> [RaceStoredRecord]
     /// This account's own entries in any race, at most
     /// `RaceRules.maxEntriesRead` (a query by creator, never one on races).
@@ -61,6 +61,9 @@ final class CloudKitRaceRecordStore: RaceRecordStore {
     func entries(raceRecordName: String) async throws -> [RaceStoredRecord] {
         let query = CKQuery(recordType: RaceEntry.recordType,
                             predicate: NSPredicate(format: "raceRecordName == %@", raceRecordName))
+        // Oldest first (`___createTime` is SORTABLE), so the 200 read are the
+        // first 200 made: a flood of later records can't push racers out.
+        query.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
         return try await records(matching: query)
     }
 
@@ -72,9 +75,8 @@ final class CloudKitRaceRecordStore: RaceRecordStore {
         return try await records(matching: query)
     }
 
-    /// Follows the cursor up to `RaceRules.maxEntriesRead` records. No sort
-    /// is asked of CloudKit (that would need a SORTABLE index): readers order
-    /// by creation date themselves (`RaceRoster`).
+    /// Follows the cursor up to `RaceRules.maxEntriesRead` records. Readers
+    /// still order by creation date themselves (`RaceRoster`).
     private func records(matching query: CKQuery) async throws -> [RaceStoredRecord] {
         let limit = RaceRules.maxEntriesRead
         var found: [CKRecord] = []
@@ -147,7 +149,8 @@ final class InMemoryRaceRecordStore: RaceRecordStore {
         return Array(records.values.filter {
             $0.record.recordType == RaceEntry.recordType
                 && $0.record["raceRecordName"] as? String == raceRecordName
-        }.prefix(RaceRules.maxEntriesRead))
+        }.sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+            .prefix(RaceRules.maxEntriesRead))
     }
 
     func myEntries() async throws -> [RaceStoredRecord] {
@@ -178,7 +181,11 @@ protocol RaceServicing: AnyObject {
     /// ones included with `isHidden` set, left ones included. Tampered
     /// entries are dropped.
     func fetchEntries(for race: Race, now: Date) async throws -> [RaceEntry]
-    /// Joins with this account's claimed name and `emoji`.
+    /// Joins with this account's claimed name and `emoji`. Throws
+    /// `RaceJoinRefusal.full` also when the race holds
+    /// `RaceRules.maxEntriesRead` entry records (a flood). After a reinstall
+    /// or on a second phone this throws `.alreadyJoined`: callers adopt the
+    /// existing entry through `updateMyEntry` or `restoreJoins` instead.
     func join(_ race: Race, emoji: String, now: Date) async throws -> RaceEntry
     /// Writes this account's total. Nil when this account has no entry in
     /// the race, or has left it. An entry made on another phone (or before a
@@ -187,7 +194,8 @@ protocol RaceServicing: AnyObject {
         async throws -> RaceEntry?
     /// Before the start: deletes this account's entry. From the start on:
     /// marks it left (`leftAt` = `now`); it stays in the race with what it
-    /// had and is no longer synced. Either way this phone forgets the race.
+    /// had and is no longer synced. After the deadline the record is not
+    /// touched. In every case this phone forgets the race.
     func leave(_ race: Race, now: Date) async throws
     /// Record names of the races this phone joined or created (and has not
     /// left). After a reinstall or on a second phone, `restoreJoins` refills it.
@@ -287,7 +295,11 @@ final class RaceService: RaceServicing {
     /// Every valid entry, before `RaceRoster` and with nothing hidden: every
     /// viewer counts the same racers.
     private func readEntries(for race: Race, now: Date) async throws -> [RaceEntry] {
-        try await store.entries(raceRecordName: race.recordName).compactMap {
+        entries(from: try await store.entries(raceRecordName: race.recordName), race: race, now: now)
+    }
+
+    private func entries(from stored: [RaceStoredRecord], race: Race, now: Date) -> [RaceEntry] {
+        stored.compactMap {
             RaceEntry(record: $0.record, race: race, now: now, creator: $0.creator, createdAt: $0.createdAt)
         }
     }
@@ -297,7 +309,9 @@ final class RaceService: RaceServicing {
     func join(_ race: Race, emoji: String, now: Date = Date()) async throws -> RaceEntry {
         guard RaceRules.isSingleEmoji(emoji) else { throw RaceProblem.emojiInvalid }
         try await suspensions.ensureCanPost()
-        let entries = try await readEntries(for: race, now: now)
+        let stored = try await store.entries(raceRecordName: race.recordName)
+        if stored.count >= RaceRules.maxEntriesRead { throw RaceJoinRefusal.full }
+        let entries = entries(from: stored, race: race, now: now)
         if let refusal = RaceJoinWindow.refusal(start: race.startDate, deadline: race.endDate,
                                                 entryCount: RaceRoster.racers(entries).count,
                                                 hasOwnEntry: entries.contains(where: isMine), now: now) {
@@ -323,6 +337,11 @@ final class RaceService: RaceServicing {
     }
 
     func leave(_ race: Race, now: Date) async throws {
+        if now >= race.endDate {
+            // The race is over: the record stays as it is; only this phone lets go.
+            forgetJoin(raceRecordName: race.recordName)
+            return
+        }
         guard let entryName = try await myEntryName(in: race, now: now) else { return }
         if now < race.startDate {
             try await store.delete(recordName: entryName)
@@ -345,14 +364,16 @@ final class RaceService: RaceServicing {
     }
 
     func restoreJoins() async throws {
-        var newest: [String: (entryName: String, syncedAt: Date)] = [:]
+        var newest: [String: (entryName: String, syncedAt: Date?)] = [:]
         for stored in try await store.myEntries() {
             let record = stored.record
             guard record.recordType == RaceEntry.recordType, record["leftAt"] == nil,
                   let raceName = record["raceRecordName"] as? String, ChallengeLink.isValid(raceName)
             else { continue }
-            let synced = record["syncedAt"] as? Date ?? .distantPast
-            if let found = newest[raceName], found.syncedAt >= synced { continue }
+            let synced = record["syncedAt"] as? Date
+            if let found = newest[raceName],
+               !RaceRoster.isPreferred(syncedAt: synced, recordName: record.recordID.recordName,
+                                       over: found.syncedAt, recordName: found.entryName) { continue }
             newest[raceName] = (record.recordID.recordName, synced)
         }
         var joined = joinedEntries

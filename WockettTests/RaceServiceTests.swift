@@ -290,6 +290,63 @@ struct RaceServiceTests {
         #expect(h.service.joinedRaceNames.isEmpty)
     }
 
+    /// Leaving after the deadline touches nothing; this phone lets go.
+    @Test func leaveAfterTheDeadlineOnlyForgets() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store, startIn: -hour)
+        let mine = try await h.service.join(race, emoji: "🦊", now: now)
+        let later = race.endDate.addingTimeInterval(2 * hour)
+        try await h.service.leave(race, now: later)
+        #expect(h.service.joinedRaceNames.isEmpty)
+        let record = try #require(try await h.store.fetch(recordName: mine.id.recordName))
+        #expect(record.record["leftAt"] == nil)
+    }
+
+    /// The remembered entry was left on another phone: no write, forgotten.
+    @Test func updateStopsForAnEntryLeftElsewhere() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store, startIn: -hour)
+        let mine = try await h.service.join(race, emoji: "🦊", now: now)
+        let stored = try #require(try await h.store.fetch(recordName: mine.id.recordName))
+        _ = try await h.store.save(RaceEntry.left(stored.record, at: now))
+        #expect(try await h.service.updateMyEntry(in: race, steps: 7_000, finishedAt: nil, syncedAt: now, now: now)
+                == nil)
+        #expect(h.service.joinedRaceNames.isEmpty)
+        let after = try #require(try await h.store.fetch(recordName: mine.id.recordName))
+        #expect(after.record["steps"] as? Int == 0)
+    }
+
+    /// A race holding 200 entry records (a flood) takes no one else.
+    @Test func joinRefusesAFloodedRace() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store, racers: 1)
+        for index in 0..<(RaceRules.maxEntriesRead - 1) {
+            let junk = RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "Junk", emoji: "🐕", now: now)
+            junk["steps"] = -1 - index
+            h.store.insert(junk, creator: "_junk\(index)")
+        }
+        await #expect(throws: RaceJoinRefusal.full) { _ = try await h.service.join(race, emoji: "🦊", now: now) }
+        let fewer = try othersRace(in: h.store, racers: 1)
+        for index in 0..<(RaceRules.maxEntriesRead - 2) {
+            let junk = RaceEntry.newRecord(raceRecordName: fewer.recordName, displayName: "Junk", emoji: "🐕", now: now)
+            junk["steps"] = -1
+            h.store.insert(junk, creator: "_junk\(index)")
+        }
+        _ = try await h.service.join(fewer, emoji: "🦊", now: now)
+    }
+
+    /// The fake, like CloudKit, returns the oldest 200.
+    @Test func entriesAreReadOldestFirst() async throws {
+        let store = InMemoryRaceRecordStore()
+        for index in 0..<(RaceRules.maxEntriesRead + 1) {
+            store.insert(RaceEntry.newRecord(raceRecordName: "r", displayName: "R\(index)", emoji: "🐕", now: now),
+                         creator: "_r\(index)")
+        }
+        let read = try await store.entries(raceRecordName: "r")
+        #expect(read.count == RaceRules.maxEntriesRead)
+        #expect(!read.contains { $0.record["displayName"] as? String == "R\(RaceRules.maxEntriesRead)" })
+    }
+
     /// A3: with nothing remembered (a reinstall, a second phone), update and
     /// leave find this account's entry among the race's and adopt it.
     @Test func updateAdoptsMyEntryFromAnotherPhone() async throws {
@@ -328,6 +385,24 @@ struct RaceServiceTests {
         #expect(h.service.joinedRaceNames == [racing.recordName])
         let stored = h.defaults.dictionary(forKey: RaceService.joinedKey) as? [String: String]
         #expect(stored == [racing.recordName: mine.recordID.recordName])
+    }
+
+    /// `restoreJoins` picks the same one of two entries as `RaceRoster`.
+    @Test func restoreJoinsPicksLikeTheRoster() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store, startIn: -hour)
+        for (name, synced) in [("entry-b", now), ("entry-a", now), ("entry-c", now.addingTimeInterval(-60))] {
+            let record = CKRecord(recordType: RaceEntry.recordType, recordID: CKRecord.ID(recordName: name))
+            let fields = RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "BraveOtter42",
+                                             emoji: "🐕", now: synced)
+            for key in fields.allKeys() { record[key] = fields[key] }
+            h.store.insert(record, creator: "_me")
+        }
+        try await h.service.restoreJoins()
+        let stored = h.defaults.dictionary(forKey: RaceService.joinedKey) as? [String: String]
+        let mine = try await h.service.fetchEntries(for: race, now: now).filter { $0.account == "_me" }
+        #expect(stored?[race.recordName] == "entry-a")
+        #expect(mine.map(\.id.recordName) == ["entry-a"])
     }
 
     @Test func updateForgetsAnEntryDeletedElsewhere() async throws {
