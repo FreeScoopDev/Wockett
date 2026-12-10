@@ -10,6 +10,9 @@ struct RaceCourseView: View {
     let target: Int
     let phase: RacePhase
     @Binding var selected: String?
+    /// Races R6: entry record name → the emoji of a poke that racer sent
+    /// recently, shown as a small mark on their marker.
+    var marks: [String: String] = [:]
 
     @ScaledMetric(relativeTo: .body) private var marker: CGFloat = 38
     private let trackHeight: CGFloat = 16
@@ -142,6 +145,15 @@ struct RaceCourseView: View {
                 }
             }
             .frame(width: marker, height: marker)
+            .overlay(alignment: .topTrailing) {
+                if let mark = marks[row.id], !row.isHidden {
+                    Text(mark)
+                        .font(.system(size: marker * 0.3)) // the poke's emoji (data)
+                        .padding(2)
+                        .background(Color.earthBg, in: Circle())
+                        .offset(x: marker * 0.18, y: -marker * 0.18)
+                }
+            }
             .opacity(row.hasLeft ? 0.45 : 1)
             .contentShape(Circle())
         }
@@ -152,7 +164,8 @@ struct RaceCourseView: View {
         rows.map { row in
             let who = row.isMine ? "You" : row.shownName
             let left = row.hasLeft ? ", left" : ""
-            return "\(RaceWording.ordinal(row.place)), \(who), \(RaceWording.steps(row.steps))\(left)"
+            let poked = marks[row.id] != nil && !row.isHidden ? ", poked you" : ""
+            return "\(RaceWording.ordinal(row.place)), \(who), \(RaceWording.steps(row.steps))\(left)\(poked)"
         }
         .joined(separator: "; ")
     }

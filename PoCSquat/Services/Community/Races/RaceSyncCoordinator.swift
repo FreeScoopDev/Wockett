@@ -64,8 +64,12 @@ final class RaceSyncCoordinator {
         case foreground
     }
 
-    static let shared = RaceSyncCoordinator(service: RaceService.shared, steps: HealthKitRaceStepSource(),
-                                            notifications: .shared, labels: RaceLabelStore())
+    static let shared: RaceSyncCoordinator = {
+        let coordinator = RaceSyncCoordinator(service: RaceService.shared, steps: HealthKitRaceStepSource(),
+                                              notifications: .shared, labels: RaceLabelStore())
+        coordinator.pokes = .shared
+        return coordinator
+    }()
 
     /// Races per background wake. Each is up to four CloudKit calls and one
     /// Health query; three fit the wake's time budget with room to spare.
@@ -90,6 +94,9 @@ final class RaceSyncCoordinator {
     /// A racer's private label on this phone, by account (`RaceLabelStore`
     /// in the app, the same store the screens write).
     var labelFor: (String) -> String?
+    /// Races R6: pokes, received on every sync of a started race this phone
+    /// races in (`RacePokeService.receive`). Nil: no pokes.
+    var pokes: RacePokeService?
     private let clock: () -> Date
 
     /// The sync running for each race, with a token so a finished sync
@@ -343,6 +350,12 @@ final class RaceSyncCoordinator {
             result.myTally = tally
             try checkCurrent(name, token)
             await record(result, info: info, myStepsRead: tally != nil, token: token, now: now)
+            if let pokes, isCurrent(name, token) {
+                await pokes.receive(result, quiet: isLookedAt(raceRecordName: name),
+                                    racePingsAllowed: settings.pingSettings(raceRecordName: name).allowsPings,
+                                    labelFor: labelFor, notifications: notifications,
+                                    stillCurrent: { [self] in isCurrent(name, token) }, now: now)
+            }
             return tally == nil ? .stepsUnreadable(result) : .synced(result)
         } catch {
             // Offline, or CloudKit or Health failed: keep what was seen last.
@@ -472,6 +485,7 @@ final class RaceSyncCoordinator {
     /// After leaving or cancelling: its scheduled pings, standings and mute go.
     func didLeave(raceRecordName name: String) {
         finish(name, done: false)
+        pokes?.didLeave(raceRecordName: name)
     }
 
     func isMuted(raceRecordName name: String) -> Bool { settings.isMuted(raceRecordName: name) }

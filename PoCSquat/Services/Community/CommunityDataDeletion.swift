@@ -23,6 +23,7 @@ enum CommunityDataKind: String, CaseIterable, Identifiable {
     case routes
     case entries
     case challenges
+    case racePokes
     case raceEntries
     case races
     case name
@@ -36,6 +37,7 @@ enum CommunityDataKind: String, CaseIterable, Identifiable {
         case .routes: return CommunityRouteService.recordType
         case .entries: return ChallengeService.entryType
         case .challenges: return "Challenge"
+        case .racePokes: return RacePoke.recordType
         case .raceEntries: return RaceEntry.recordType
         case .races: return Race.recordType
         case .name: return CommunityNames.recordType
@@ -49,6 +51,7 @@ enum CommunityDataKind: String, CaseIterable, Identifiable {
         case .routes: return "Shared routes"
         case .entries: return "Challenge entries"
         case .challenges: return "Challenges you created"
+        case .racePokes: return "Race pokes"
         case .raceEntries: return "Race entries"
         case .races: return "Races you created"
         case .name: return "Community name"
@@ -68,7 +71,7 @@ enum CommunityDataDeletion {
     /// What the delete covers, in the order it runs: entries before
     /// challenges (race entries before races), so your own entry doesn't count
     /// as someone else's, and the name last.
-    static let kinds: [CommunityDataKind] = [.votes, .posts, .routes, .entries, .raceEntries, .challenges, .races,
+    static let kinds: [CommunityDataKind] = [.votes, .posts, .routes, .entries, .racePokes, .raceEntries, .challenges, .races,
                                              .name]
 
     /// Created with CREATE only: the schema gives the creator no READ or
@@ -120,6 +123,8 @@ enum CommunityDataDeletion {
             names = [CommunityNames.recordName(for: claimed)]
         case .raceEntries:
             names = RaceService.rememberedEntryNames(in: defaults)
+        case .racePokes:
+            names = RacePokeService.rememberedSentNames(in: defaults)
         case .posts, .challenges, .races:
             names = []
         }
@@ -279,6 +284,7 @@ struct CommunityDataDeletionRun {
         defaults.set(true, forKey: UnsentVoteCatchUp.doneKey)
         // No race pings or remembered standings for races just deleted or left.
         raceSync.forgetAll()
+        raceSync.pokes?.forgetAll()
         return report
     }
 
@@ -420,7 +426,7 @@ struct CommunityDataDeletionRun {
             }
         case .raceEntries:
             RaceService.forgetJoins(entryRecordNames: Set(gone.map(\.recordName)), in: defaults)
-        case .posts, .challenges, .races:
+        case .posts, .challenges, .races, .racePokes:
             break
         }
     }

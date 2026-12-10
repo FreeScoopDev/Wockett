@@ -22,6 +22,7 @@ struct RaceTrackView: View {
     @State private var confirmDeletion: RaceDeletion.Plan?
     @State private var labelling: RaceRacerRow?
     @State private var labelText = ""
+    @State private var poking: RaceRacerRow?
 
     init(recordName: String, race: Race? = nil, env: RaceEnvironment, justCreated: Bool = false,
          onGone: @escaping (String) -> Void = { _ in }) {
@@ -93,6 +94,12 @@ struct RaceTrackView: View {
         } message: {
             Text("Only you see it, on this iPhone. It's never shared.")
         }
+        .sheet(item: $poking) { row in
+            if let pokes = model.env.coordinator.pokes, let race = model.race {
+                RacePokePicker(pokes: pokes, race: race, entries: model.snapshot?.entries ?? [], target: row,
+                               now: model.env.now)
+            }
+        }
     }
 
     @ViewBuilder
@@ -132,7 +139,10 @@ struct RaceTrackView: View {
                 WktSection(title: "Course") {
                     VStack(alignment: .leading, spacing: 10) {
                         RaceCourseView(rows: model.rows, target: race.targetSteps, phase: standings.phase,
-                                       selected: $selected)
+                                       selected: $selected,
+                                       marks: model.env.coordinator.pokes?.marks(
+                                           raceRecordName: race.recordName, entries: model.snapshot?.entries ?? [],
+                                           now: model.env.now()) ?? [:])
                         if let row = model.rows.first(where: { $0.id == selected }) {
                             Text("\(row.isMine ? "You" : row.shownName): \(RaceWording.ordinal(row.place)), \(RaceWording.steps(row.steps))")
                                 .font(.wktLabel)
@@ -140,6 +150,10 @@ struct RaceTrackView: View {
                         }
                     }
                     .wktCard()
+                }
+                if let pokes = model.env.coordinator.pokes {
+                    RacePokeStrip(pokes: pokes, raceRecordName: race.recordName, rows: model.rows,
+                                  now: model.env.now())
                 }
                 standingsSection
             }
@@ -195,6 +209,9 @@ struct RaceTrackView: View {
         if model.isMuted && model.isJoined {
             noticeLine(.notificationsOff, RaceWording.mutedNotice, tint: .earthMuted)
                 .accessibilityIdentifier("race.muted")
+        }
+        if model.isJoined, let pokes = model.env.coordinator.pokes {
+            RacePokeMutedNotice(pokes: pokes, raceRecordName: model.recordName)
         }
     }
 
@@ -267,6 +284,7 @@ struct RaceTrackView: View {
 
     private func rowMenu(_ row: RaceRacerRow) -> some View {
         Menu {
+            RacePokeMenuButton(model: model, row: row) { poking = row }
             if row.account != nil {
                 Button {
                     labelText = model.env.labels.label(for: row.account) ?? ""
@@ -342,6 +360,9 @@ struct RaceTrackView: View {
                             Task { await model.setMuted(!model.isMuted) }
                         }
                         .accessibilityIdentifier("race.mute")
+                        if let pokes = model.env.coordinator.pokes {
+                            RacePokeMuteButton(pokes: pokes, raceRecordName: race.recordName)
+                        }
                     }
                     CommunityReportButton("Report Race", author: race.author) { report = CommunityReport(race: race) }
                     if model.isJoined && model.isCreator {
