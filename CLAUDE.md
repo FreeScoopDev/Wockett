@@ -390,6 +390,25 @@ way unless there's a strong reason; adding the first one is a real decision.
   Create/join call `didJoin`, leave/cancel `didLeave`, the track menu's
   per-race mute `setMuted`, data deletion `forgetAll()`; `labelFor` reads
   `RaceLabelStore`.
+  R6 (2026-12-10) adds pokes (`RacePokes.swift`, views in
+  `RacePokeViews.swift`): three presets (`RacePokeKind`, the record holds
+  only the code), `RacePoke` records (queryable on `raceRecordName` and
+  `___createdBy`, newest 200 read). The receiver trusts nothing:
+  `RacePokeRules.accepted` drops unknown kinds, senders with no entry in the
+  race (matched by account) or hidden or left, self-pokes, pokes not to my
+  entry, pokes outside the race window, and past 3 per sender per receiver
+  per race day (24 h blocks from the start, by the server's date, so both
+  sides count the same days). The sender counts on the phone and in the
+  cloud. `RacePokeService` hangs off the coordinator (`pokes`; nil means no
+  pokes): `receive` runs after `record` in `syncNow`, so foreground and
+  background are one path; never for a final race, before the start, or
+  when not racing. First read of a race pings nothing; then one collapsed
+  `.race(.poke, name)` ping per sync, none while looked at, muted (pokes or
+  race) or with "Race updates" off. Phone state per race (last handled,
+  recent, sent) in `wkt_racePokes_v1`, poke mutes in
+  `wkt_racePokesMuted_v1`. `didLeave` deletes my sent pokes (remembered +
+  queried); Delete my community data has a `racePokes` kind and calls
+  `pokes?.forgetAll()`. The staff dashboard doesn't list pokes yet.
 - **The website's help page is generated.** Edit `Help/HelpGuide.json` (copy, ids,
   screenshots, What's new), run `python3 scripts/help_page.py`, and commit both;
   never hand-edit `docs/help.html`. `--check` fails if they disagree, and runs in
@@ -432,7 +451,9 @@ way unless there's a strong reason; adding the first one is a real decision.
   Races `races.card`, `races.all`, `races.root`, `races.start`,
   `races.row`, `races.notice`, `race.root`, `race.course` (its value reads
   the standings), `race.headline`, `race.row`, `race.share`, `race.leave`,
-  `race.delete`, `race.mute`, `race.muted`, `race.join`, `race.create.root`, `race.create.title`,
+  `race.delete`, `race.mute`, `race.muted`, `race.poke` (a row menu's
+  Poke), `race.poke.picker`, `race.poke.option`, `race.pokes` (the strip),
+  `race.pokes.mute`, `race.pokes.muted`, `race.join`, `race.create.root`, `race.create.title`,
   `race.create.submit` and `race.create.error`. Launch with
   `-WKTUITest -WKTLocationOff -WKTChosenStart` to start with "Test Place" chosen.
 - **Tab bar buttons are addressed by visible title**, not identifier — iOS 26
@@ -442,7 +463,7 @@ way unless there's a strong reason; adding the first one is a real decision.
   `NotificationKind` (kinds: weekly summary, streak, pet, hydration,
   auto-pause, route events, checkpoints, water breaks, walk reminders,
   untracked walk, contribution featured, and `race(RaceNotice, recordName)`:
-  start, passed, finisher, you-finished, ending-soon, final).
+  start, passed, finisher, you-finished, ending-soon, final, poke).
   Don't call `UNUserNotificationCenter` directly outside it;
   the one exception is the delegate assignment at launch. Quiet (`.provisional`)
   delivery is requested once at first launch. The real prompt belongs to moments
