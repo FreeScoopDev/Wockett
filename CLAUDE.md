@@ -392,8 +392,9 @@ way unless there's a strong reason; adding the first one is a real decision.
   `RaceLabelStore`.
   R6 (2026-12-10) adds pokes (`RacePokes.swift`, views in
   `RacePokeViews.swift`): three presets (`RacePokeKind`, the record holds
-  only the code), `RacePoke` records (queryable on `raceRecordName` and
-  `___createdBy`, newest 200 read). The receiver trusts nothing:
+  only the code), `RacePoke` records (queryable on `raceRecordName`,
+  `toEntryRecordName` and `___createdBy`; the receive read filters by my
+  entry, newest 200). The receiver trusts nothing:
   `RacePokeRules.accepted` drops unknown kinds, senders with no entry in the
   race (matched by account) or hidden or left, self-pokes, pokes not to my
   entry, pokes outside the race window, and past 3 per sender per receiver
@@ -402,11 +403,15 @@ way unless there's a strong reason; adding the first one is a real decision.
   cloud. `RacePokeService` hangs off the coordinator (`pokes`; nil means no
   pokes): `receive` runs after `record` in `syncNow`, so foreground and
   background are one path; never for a final race, before the start, or
-  when not racing. First read of a race pings nothing; then one collapsed
+  when not racing. `didJoin` and an upcoming sync create the race's poke
+  state already checked, so the first read after the start pings; only a
+  joined race with no state (reinstall, data deletion) gets a quiet first
+  read. New = not in the handled names (bounded by the read) and made after
+  the last handled date minus 5 min (late index). Then one collapsed
   `.race(.poke, name)` ping per sync, none while looked at, muted (pokes or
   race) or with "Race updates" off. Phone state per race (last handled,
   recent, sent) in `wkt_racePokes_v1`, poke mutes in
-  `wkt_racePokesMuted_v1`. `didLeave` deletes my sent pokes (remembered +
+  `wkt_racePokesMuted_v1`; the coordinator's `finish` forgets both. `didLeave` deletes my sent pokes (remembered +
   queried); Delete my community data has a `racePokes` kind and calls
   `pokes?.forgetAll()`. The staff dashboard doesn't list pokes yet.
   R7 (feat/races-watch) puts the race that matters on the watch:
