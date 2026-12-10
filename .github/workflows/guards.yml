@@ -67,7 +67,7 @@ jobs:
         with:
           node-version: '22'
       - name: node --test
-        run: node --test tests/staff/*.test.mjs tests/c/*.test.mjs
+        run: node --test tests/staff/*.test.mjs tests/c/*.test.mjs tests/r/*.test.mjs
       - run: python3 scripts/help_page.py --check  # docs/help.html must match Help/HelpGuide.json
       - run: python3 scripts/whats_new.py --check  # docs/whats-new.html must match docs/_data/releases.json; site anchor links resolve
 
