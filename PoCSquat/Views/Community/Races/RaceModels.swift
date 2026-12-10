@@ -130,8 +130,17 @@ final class RaceTrackModel {
     var joinRefusal: RaceJoinRefusal? {
         guard let race else { return nil }
         let entries = snapshot?.entries ?? []
-        return RaceJoinWindow.refusal(start: race.startDate, deadline: race.endDate, entryCount: entries.count,
-                                      hasOwnEntry: entries.contains(where: env.service.isMine), now: env.now())
+        let refusal = RaceJoinWindow.refusal(start: race.startDate, deadline: race.endDate,
+                                             entryCount: entries.count,
+                                             hasOwnEntry: entries.contains(where: env.service.isMine), now: env.now())
+        // Already in (a reinstall, another phone): the join screen opens the race instead.
+        return refusal == .alreadyJoined ? nil : refusal
+    }
+
+    /// Whether this account already has an entry in the race (this phone may
+    /// not remember it: a reinstall, or a second phone).
+    var hasOwnEntry: Bool {
+        (snapshot?.entries ?? []).contains { env.service.isMine($0) && !$0.hasLeft }
     }
 
     var headline: String {
@@ -188,7 +197,7 @@ final class RaceTrackModel {
     private func apply(_ fresh: RaceSnapshot) {
         snapshot = fresh
         rows = RaceRacerRow.rows(from: fresh.standings, isMine: env.service.isMine, labels: env.labels)
-        state = isJoined ? .racing : .joining
+        state = isJoined || hasOwnEntry ? .racing : .joining
     }
 
     /// After a label changed: the names again, no network.
@@ -206,6 +215,13 @@ final class RaceTrackModel {
         await env.askHealthAccess()
         do {
             _ = try await RaceSync.bounded(env) { [env] in try await env.service.join(race, emoji: emoji, now: env.now()) }
+            await refresh()
+            state = .racing
+            return true
+        } catch RaceJoinRefusal.alreadyJoined {
+            // This account is in already (a reinstall, another phone): open
+            // the race, with this phone remembering it so updates resume.
+            _ = try? await RaceSync.bounded(env) { [env] in try await env.service.restoreJoins() }
             await refresh()
             state = .racing
             return true

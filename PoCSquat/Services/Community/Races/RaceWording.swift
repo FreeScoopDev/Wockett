@@ -195,3 +195,18 @@ enum RaceWording {
     static let timedOut = "That's taking too long. Check your connection and try again."
     static let missing = "That race isn't available. It may have been cancelled or removed."
 }
+
+extension RaceWording {
+    /// What Leave does, said before it happens: before the start the entry is
+    /// removed; while racing it stays in the standings marked left; after the
+    /// end only this phone forgets the race.
+    static func leaveMessage(race: Race?, now: Date) -> String {
+        guard let race, now >= race.startDate else {
+            return "The race hasn't started, so your entry is removed. You can join again with the link while joining is open."
+        }
+        if now >= race.endDate {
+            return "The race is over. It goes from your list on this phone; your result stays in the race for everyone else."
+        }
+        return "You stay in the standings with the steps you have, marked as left, and your steps stop counting. The race goes on for everyone else."
+    }
+}

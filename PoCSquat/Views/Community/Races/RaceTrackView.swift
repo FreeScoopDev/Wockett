@@ -357,11 +357,7 @@ struct RaceTrackView: View {
     }
 
     private var leaveMessage: String {
-        let started = model.race.map { model.env.now() >= $0.startDate } ?? false
-        if started {
-            return "You stay in the standings with the steps you have, marked as left, and your steps stop counting. The race goes on for everyone else."
-        }
-        return "The race hasn't started, so your entry is deleted. You can join again with the link while joining is open."
+        RaceWording.leaveMessage(race: model.race, now: model.env.now())
     }
 
     private var deletionTitle: String {
