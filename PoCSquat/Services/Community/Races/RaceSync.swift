@@ -17,8 +17,6 @@ struct RaceEnvironment {
     var isMyRace: (Race) -> Bool
     /// The name this phone races under, for the join screen; nil before one is known.
     var myName: () -> String?
-    /// Deletes a public record this account created (cancelling a race).
-    var deleteRecord: (CKRecord.ID) async throws -> Void
     /// Marks a record deleted so every list drops it at once.
     var markDeleted: (CKRecord.ID) -> Void
     /// Sends the creator's "please delete" request.
@@ -36,7 +34,6 @@ struct RaceEnvironment {
         if let demo = RaceDemo.environmentIfRequested() { return demo }
         #endif
         let moderation = CommunityModerationStore.shared
-        let deleter = CloudKitCommunityRecordDeleter()
         let underTests = AppModelContainer.isRunningUnderTests || isWKTUITestMode
         return RaceEnvironment(
             service: RaceService.shared,
@@ -44,7 +41,6 @@ struct RaceEnvironment {
             labels: RaceLabelStore(),
             isMyRace: { moderation.isMine($0.author) },
             myName: { CommunityNameService.shared.displayName },
-            deleteRecord: { try await deleter.delete($0) },
             markDeleted: { moderation.markDeleted($0) },
             requestDeletion: { await RaceDeletion.request($0, others: $1) },
             askHealthAccess: { if !underTests { await RaceHealthAccess.ask() } })
@@ -71,11 +67,25 @@ struct RaceSnapshot {
 
 @MainActor
 enum RaceSync {
+    /// The refresh running for each race (keyed by service and record name).
+    private static var inFlight: [String: Task<RaceSnapshot, Error>] = [:]
+
     /// Reads my steps, uploads my entry, fetches everyone's. No UI, no
     /// notification. A Health read that fails skips the upload and still
     /// fetches the others; a CloudKit failure throws, and the caller keeps
-    /// what it showed before.
+    /// what it showed before. A refresh asked for while one for the same race
+    /// is running joins it (pull to refresh, coming to the front and the
+    /// Races list can overlap), so an entry is never saved twice at once.
     static func refresh(_ race: Race, env: RaceEnvironment) async throws -> RaceSnapshot {
+        let key = "\(ObjectIdentifier(env.service).hashValue)/\(race.recordName)"
+        if let running = inFlight[key] { return try await running.value }
+        let task = Task { @MainActor in try await refreshNow(race, env: env) }
+        inFlight[key] = task
+        defer { inFlight[key] = nil }
+        return try await task.value
+    }
+
+    private static func refreshNow(_ race: Race, env: RaceEnvironment) async throws -> RaceSnapshot {
         let now = env.now()
         var tally: RaceTally?
         if env.service.joinedRaceNames.contains(race.recordName), now > race.startDate {

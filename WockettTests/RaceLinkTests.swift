@@ -85,4 +85,21 @@ struct RaceLinkTests {
         // Not even the creator's generated name.
         #expect(!text.contains("CalmHeron31"))
     }
+
+    @Test func startTextShowsTheYearOnlyWhenItIsNotThisYear() throws {
+        let utc = try #require(TimeZone(identifier: "UTC"))
+        let us = Locale(identifier: "en_US")
+        let start = Date(timeIntervalSince1970: 2_000_000_000) // Wed, May 18, 2033, 03:33 UTC
+        let sameYear = RaceShareMessage.startText(start, now: start.addingTimeInterval(-86_400), locale: us,
+                                                  timeZone: utc)
+        #expect(sameYear == "Wed, May 18 at 3:33\u{202F}AM")
+        let nextYear = RaceShareMessage.startText(start, now: start.addingTimeInterval(-200 * 86_400), locale: us,
+                                                  timeZone: utc)
+        #expect(nextYear.contains("2033"))
+        #expect(!sameYear.contains("2033"))
+        // The invitation says the start the same way.
+        let race = try race()
+        #expect(RaceShareMessage.text(for: race, isCreator: true, now: start, locale: us, timeZone: utc)
+            .contains("It starts \(sameYear)."))
+    }
 }

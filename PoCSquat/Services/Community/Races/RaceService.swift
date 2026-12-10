@@ -205,6 +205,14 @@ protocol RaceServicing: AnyObject {
     func restoreJoins() async throws
     /// Whether `entry` is this account's.
     func isMine(_ entry: RaceEntry) -> Bool
+    /// The creator's Cancel / Delete: deletes the race record, then this
+    /// account's entries in it (best effort), and this phone forgets the race.
+    /// Whether the creator may (`RaceDeletion.plan`) is the caller's check.
+    func deleteRace(_ race: Race, now: Date) async throws
+    /// This phone stops remembering the race. Nothing is uploaded or deleted.
+    func forgetJoin(raceRecordName: String)
+    /// This phone forgets every race it remembers.
+    func forgetAllJoins()
 }
 
 extension RaceServicing {
@@ -413,10 +421,39 @@ final class RaceService: RaceServicing {
         defaults.set(joined, forKey: Self.joinedKey)
     }
 
-    private func forgetJoin(raceRecordName: String) {
+    func forgetJoin(raceRecordName: String) {
         var joined = joinedEntries
         joined[raceRecordName] = nil
         defaults.set(joined, forKey: Self.joinedKey)
+    }
+
+    func forgetAllJoins() {
+        defaults.removeObject(forKey: Self.joinedKey)
+    }
+
+    // MARK: Delete (slice R2)
+
+    func deleteRace(_ race: Race, now: Date) async throws {
+        // Read who is mine before the race goes: an entry left behind belongs
+        // to a race nobody can open.
+        var mine = Set((try? await readEntries(for: race, now: now))?.filter(isMine).map(\.id.recordName) ?? [])
+        if let remembered = joinedEntries[race.recordName] { mine.insert(remembered) }
+        try await store.delete(recordName: race.recordName)
+        for name in mine.sorted() { try? await store.delete(recordName: name) }
+        forgetJoin(raceRecordName: race.recordName)
+    }
+
+    // MARK: What this phone remembers, for Delete my community data
+
+    /// The entry record names remembered in `defaults`.
+    static func rememberedEntryNames(in defaults: UserDefaults) -> [String] {
+        ((defaults.dictionary(forKey: joinedKey) as? [String: String]) ?? [:]).values.sorted()
+    }
+
+    /// Forgets the races whose remembered entry is one of `entryRecordNames`.
+    static func forgetJoins(entryRecordNames: Set<String>, in defaults: UserDefaults) {
+        let joined = (defaults.dictionary(forKey: joinedKey) as? [String: String]) ?? [:]
+        defaults.set(joined.filter { !entryRecordNames.contains($0.value) }, forKey: joinedKey)
     }
 }
 
