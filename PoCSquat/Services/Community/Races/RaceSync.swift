@@ -32,8 +32,9 @@ struct RaceEnvironment {
     var calendar: Calendar = .current
     /// How long one refresh may take before the screen says so.
     var deadline: Duration = .seconds(20)
-    /// How `deadline` is waited out (a test steps it by hand).
-    var sleep: OptimisticVote.Sleep = { try await Task.sleep(for: $0) }
+    /// How `deadline` is waited out, told which bound it is (a test steps
+    /// each by hand, and tells them apart by kind, not by start order).
+    var sleep: @MainActor (RaceDeadlineKind, Duration) async throws -> Void = { try await Task.sleep(for: $1) }
 
     @MainActor
     static let live: RaceEnvironment = {
@@ -124,7 +125,7 @@ enum RaceSync {
         let token = UUID()
         let task = Task { @MainActor in
             defer { if inFlight[slot]?.token == token { inFlight[slot] = nil } }
-            return try await bounded(env) { try await refreshNow(name, env: env) }
+            return try await bounded(env, .sharedRefresh) { try await refreshNow(name, env: env) }
         }
         inFlight[slot] = (token, task)
         return try await task.value
@@ -166,12 +167,24 @@ enum RaceSync {
     }
 
     /// `work`, or `RaceSyncError.timedOut` after the environment's deadline.
-    static func bounded<T>(_ env: RaceEnvironment, _ work: @escaping @MainActor () async throws -> T) async throws -> T {
-        guard let value = try await OptimisticVote.withDeadline(env.deadline, sleep: env.sleep, work) else {
+    /// `kind` only labels the deadline for `env.sleep`.
+    static func bounded<T>(_ env: RaceEnvironment, _ kind: RaceDeadlineKind = .call,
+                           _ work: @escaping @MainActor () async throws -> T) async throws -> T {
+        let sleep = env.sleep
+        guard let value = try await OptimisticVote.withDeadline(env.deadline, sleep: { try await sleep(kind, $0) },
+                                                                work) else {
             throw RaceSyncError.timedOut
         }
         return value
     }
+}
+
+/// Which bound a `RaceEnvironment.sleep` is waiting out.
+enum RaceDeadlineKind: Equatable {
+    /// The one shared refresh run in `RaceSync.refresh`.
+    case sharedRefresh
+    /// Any other single call a screen bounds (load, join, leave, …).
+    case call
 }
 
 enum RaceSyncError: LocalizedError, Equatable {

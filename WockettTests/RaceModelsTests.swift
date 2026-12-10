@@ -544,23 +544,55 @@ struct RaceModelsTests {
         #expect(after.entries.contains(where: h.service.isMine))
     }
 
-    /// A virtual clock for `RaceEnvironment.sleep`: each sleep is due at the
-    /// virtual time it began plus its duration, and only `advance(to:)`
-    /// moves the time. No wall clock and no reliance on which sleep began
-    /// first: a deadline that begins later is due later.
+    /// A virtual clock for `RaceEnvironment.sleep`. A shared-refresh
+    /// deadline is due at the virtual time it began plus its duration, and
+    /// only `advance(to:)` moves the time, so one that begins later is due
+    /// later whatever order the sleepers ran in. A `.call` deadline (any
+    /// bound a caller puts around a refresh) passes on `passCalls()`, those
+    /// started later included, so it is caught whenever its sleeper runs.
     private final class ManualDeadlines {
+        private typealias Sleeper = (kind: RaceDeadlineKind, due: Duration, cont: CheckedContinuation<Void, Never>)
         private(set) var now: Duration = .zero
-        private var sleeping: [(due: Duration, cont: CheckedContinuation<Void, Never>)] = []
-        func sleep(_ duration: Duration) async throws {
+        private var sleeping: [Sleeper] = []
+        private var callsPassed = false
+        private var sharedStarted = 0
+        private var sharedWaiter: (count: Int, cont: CheckedContinuation<Void, Never>)?
+        func sleep(_ kind: RaceDeadlineKind, _ duration: Duration) async throws {
+            try Task.checkCancellation()   // its race was decided before it ran
+            if kind == .call, callsPassed { return }   // started after its time had gone by
             let due = now + duration
-            await withCheckedContinuation { sleeping.append((due, $0)) }
+            await withCheckedContinuation { c in
+                sleeping.append((kind, due, c))
+                if kind == .sharedRefresh {
+                    sharedStarted += 1
+                    if let w = sharedWaiter, sharedStarted >= w.count {
+                        sharedWaiter = nil
+                        w.cont.resume()
+                    }
+                }
+            }
         }
-        /// Moves the time to `time`; every sleep due by then ends.
+        /// Returns once `count` shared-refresh deadlines have begun.
+        func sharedRefreshesStarted(_ count: Int) async {
+            if sharedStarted >= count { return }
+            await withCheckedContinuation { sharedWaiter = (count, $0) }
+        }
+        /// Moves the time to `time`; every shared deadline due by then passes.
         func advance(to time: Duration) {
             now = time
-            let due = sleeping.filter { $0.due <= time }
-            sleeping.removeAll { $0.due <= time }
-            due.forEach { $0.cont.resume() }
+            resume { $0.kind == .sharedRefresh && $0.due <= time }
+        }
+        /// Every `.call` deadline passes, those started later included.
+        func passCalls() {
+            callsPassed = true
+            resume { $0.kind == .call }
+        }
+        /// Every deadline still waiting passes, so no sleeper outlives the test.
+        func passAll() { resume { _ in true } }
+        private func resume(_ due: (Sleeper) -> Bool) {
+            let now = sleeping.filter(due)
+            sleeping.removeAll(where: due)
+            now.forEach { $0.cont.resume() }
         }
     }
 
@@ -579,9 +611,12 @@ struct RaceModelsTests {
         gate.armed = true
         let before = Task { @MainActor [env] in try await RaceSync.refresh(race, env: env) }
         await gate.held()
+        // The running refresh's deadline began at t = 0 (shared number 0: no
+        // other can begin until it ends, and it cannot end while held).
+        await deadlines.sharedRefreshesStarted(1)
         // t = 5: the join, then the joiner's fresh refresh, which must wait
-        // for the running one. A bound begun now (around the wait plus the
-        // work, or around the whole screen refresh) is due at 25.
+        // for the running one. A shared bound begun now (around the wait plus
+        // the work) is due at 25; a caller's bound around it all is a `.call`.
         deadlines.advance(to: .seconds(5))
         _ = try await h.service.join(race, emoji: "🦊", now: now)
         var started: CheckedContinuation<Void, Never>?
@@ -602,9 +637,11 @@ struct RaceModelsTests {
         await gate.held()
         #expect(deadlines.now == .seconds(15))
         // t = 30: 15 s into its own work, 25 s since it was asked for.
+        deadlines.passCalls()
         deadlines.advance(to: .seconds(30))
         gate.release()
         await mine.value
+        deadlines.passAll()
         #expect(model.failure == nil, "not timed out by a bound that included the wait")
         #expect(model.rows.contains { $0.isMine }, "the refresh after the join is applied")
     }
