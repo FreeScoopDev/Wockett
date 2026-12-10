@@ -75,8 +75,14 @@ struct SquatCounterApp: App {
             race: { RaceWatchFeed.shared.current(joined: RaceService.shared.joinedRaceNames, now: Date()) })
         // Races on the watch: every race sync updates the race summary and
         // re-sends the glance (the send policy decides what goes).
-        RaceSyncCoordinator.shared.onRaceView = { name, view, now in
-            if RaceWatchFeed.shared.record(name, view: view, now: now) { WatchBridge.shared.refreshGlance() }
+        RaceSyncCoordinator.shared.onRaceView = { name, view, myStepsRead, now in
+            if RaceWatchFeed.shared.record(name, view: view, myStepsRead: myStepsRead, now: now) {
+                WatchBridge.shared.refreshGlance()
+            }
+        }
+        RaceSyncCoordinator.shared.onForgetAll = {
+            RaceWatchFeed.shared.removeAll()
+            WatchBridge.shared.refreshGlance()
         }
         WatchBridge.shared.activate()
         // The complications follow pets, saved walks and the goal as well as

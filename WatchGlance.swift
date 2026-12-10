@@ -461,6 +461,28 @@ nonisolated enum WatchRaceDisplay {
         return age < 60 ? "As of now" : "As of \(span(age)) ago"
     }
 
+    /// "4h": the numbers' age, short, for the circular complication's centre.
+    static func shortAge(_ race: WatchRaceSummary, now: Date) -> String {
+        span(now.timeIntervalSince(race.computedAt))
+    }
+
+    /// The circular complication's centre: the age when stale (it is dimmed
+    /// with its age), else my place; nil (the emoji) before the start.
+    static func circularCentre(_ glance: Glance, now: Date) -> String? {
+        if glance.stale { return shortAge(glance.race, now: now) }
+        guard glance.moment != .upcoming else { return nil }
+        return place(glance.race.place, tied: glance.race.placeTied)
+    }
+
+    /// The rectangular complication's big line: "Starts in 3h" before the
+    /// start (no "0" beside an empty ring; the emoji is on the title line),
+    /// else my place, else my steps.
+    static func rectangularHeadline(_ glance: Glance, now: Date) -> String {
+        let race = glance.race
+        if glance.moment == .upcoming { return timeLine(race, now: now) }
+        return place(race.place, tied: race.placeTied) ?? WatchGlanceDisplay.compactCount(race.steps)
+    }
+
     /// "As of 2:05 PM" (today), else "As of Tue 2:05 PM": the clock time of
     /// the phone's last sync, for the Watch app's Race row.
     static func asOfLine(_ race: WatchRaceSummary, now: Date, calendar: Calendar = .current,

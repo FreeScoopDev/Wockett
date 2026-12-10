@@ -358,8 +358,13 @@ way unless there's a strong reason; adding the first one is a real decision.
   (persisted, `NotificationAction.openRace`).
   R7 (feat/races-watch) puts the race that matters on the watch:
   `RaceSyncCoordinator.onRaceView` (set at launch) hands every race view,
-  and every race let go (nil), to `RaceWatchFeed`, which keeps one
-  `WatchRaceSummary` per joined race in standard defaults;
+  and every race it lets go through `finish` (nil), with whether my steps
+  were read, to `RaceWatchFeed`, which keeps one `WatchRaceSummary` per
+  joined race in standard defaults; `forgetAll` (data deletion) calls
+  `onForgetAll` instead, which empties the feed. With Health unreadable
+  (locked) a stored summary is kept with its real `computedAt` (an ended
+  race still goes), and a sync that changed nothing keeps the stored
+  summary until it is 30 minutes old (`unchangedRefreshAge`);
   `RaceWatchPick.choose` takes the running race with the nearest deadline,
   else the upcoming one starting soonest, judged by the dates at `now`.
   The summary rides `WatchGlanceSnapshot.race` (optional; the snapshot's

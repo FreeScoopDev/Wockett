@@ -109,7 +109,7 @@ struct RaceComplicationView: View {
         let race = glance.race
         let dim = glance.stale || glance.moment == .ended
         let fraction = WatchRaceDisplay.fraction(steps: race.steps, target: race.target)
-        let centre = glance.moment == .upcoming ? nil : WatchRaceDisplay.place(race.place, tied: race.placeTied)
+        let upcoming = glance.moment == .upcoming
         let label = accessibilityText(glance)
         switch family {
         case .accessoryRectangular:
@@ -119,15 +119,19 @@ struct RaceComplicationView: View {
                     .lineLimit(1)
                     .foregroundStyle(GlanceTint(mode: mode).secondaryText)
                 HStack(spacing: 6) {
-                    Text(centre ?? WatchGlanceDisplay.compactCount(race.steps))
+                    Text(WatchRaceDisplay.rectangularHeadline(glance, now: entry.date))
                         .font(.wktRowTitle)
-                    Gauge(value: fraction) { EmptyView() }
-                        .gaugeStyle(.accessoryLinearCapacity)
-                        .tint(tint)
-                        .widgetAccentable()
+                        .lineLimit(1)
+                    if !upcoming {
+                        Gauge(value: fraction) { EmptyView() }
+                            .gaugeStyle(.accessoryLinearCapacity)
+                            .tint(tint)
+                            .widgetAccentable()
+                    }
                 }
                 Text(glance.stale ? WatchRaceDisplay.ageLine(race, now: entry.date)
-                                  : WatchRaceDisplay.timeLine(race, now: entry.date))
+                                  : upcoming ? WatchRaceDisplay.stepsLine(race)
+                                             : WatchRaceDisplay.timeLine(race, now: entry.date))
                     .font(.wktLabel)
                     .lineLimit(1)
                     .foregroundStyle(GlanceTint(mode: mode).secondaryText)
@@ -140,7 +144,7 @@ struct RaceComplicationView: View {
             Gauge(value: fraction) {
                 Image(systemName: WS.race)
             } currentValueLabel: {
-                if let centre {
+                if let centre = WatchRaceDisplay.circularCentre(glance, now: entry.date) {
                     Text(centre)
                 } else {
                     Text(race.emoji)

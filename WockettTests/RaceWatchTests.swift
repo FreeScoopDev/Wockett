@@ -282,6 +282,20 @@ struct WatchRaceDisplayTests {
         #expect(earlier.hasPrefix("As of Tue"))
     }
 
+    @Test("Complication centres: the age when stale, the place when fresh, no \"0\" before the start")
+    func complicationCentres() throws {
+        let fresh = try #require(WatchRaceDisplay.glance(.raceTestSnapshot(RW.summary(place: 2)), now: RW.now))
+        #expect(WatchRaceDisplay.circularCentre(fresh, now: RW.now) == "2nd")
+        #expect(WatchRaceDisplay.rectangularHeadline(fresh, now: RW.now) == "2nd")
+        let old = try #require(WatchRaceDisplay.glance(.raceTestSnapshot(RW.summary(computedAt: -4 * RW.hour)),
+                                                       now: RW.now))
+        #expect(WatchRaceDisplay.circularCentre(old, now: RW.now) == "4h")
+        let soon = try #require(WatchRaceDisplay.glance(
+            .raceTestSnapshot(RW.summary(start: 3 * RW.hour, steps: 0, place: nil, phase: .upcoming)), now: RW.now))
+        #expect(WatchRaceDisplay.circularCentre(soon, now: RW.now) == nil)
+        #expect(WatchRaceDisplay.rectangularHeadline(soon, now: RW.now) == "Starts in 3h")
+    }
+
     @Test("No race: the placeholder, and one timeline entry")
     func noRace() {
         #expect(WatchRaceDisplay.glance(.raceTestSnapshot(nil), now: RW.now) == nil)
@@ -330,6 +344,24 @@ struct RaceWatchFeedTests {
         #expect(feed.current(joined: ["a"], now: RW.now) == nil)
     }
 
+    @Test("A sync that changed nothing is not new content until the stored time is 30 minutes old")
+    func unchangedSync() throws {
+        let feed = RaceWatchFeed(defaults: RW.defaults())
+        let race = try RW.race("a")
+        let entries = [RW.entry("_me", in: race, steps: 3_000), RW.entry("b", in: race, steps: 1_000)]
+        let view = RaceSyncView(race: race, entries: entries, standings: RW.standings(race, entries))
+        #expect(feed.record("a", view: view, now: RW.now))
+        let soon = RW.now.addingTimeInterval(10 * 60)
+        #expect(!feed.record("a", view: view, now: soon))
+        #expect(feed.current(joined: ["a"], now: soon)?.computedAt == RW.now)
+        let later = RW.now.addingTimeInterval(RaceWatchFeed.unchangedRefreshAge)
+        #expect(feed.record("a", view: view, now: later))
+        #expect(feed.current(joined: ["a"], now: later)?.computedAt == later)
+        let moved = [RW.entry("_me", in: race, steps: 3_500), RW.entry("b", in: race, steps: 1_000)]
+        let movedView = RaceSyncView(race: race, entries: moved, standings: RW.standings(race, moved))
+        #expect(feed.record("a", view: movedView, now: later.addingTimeInterval(60)))
+    }
+
     @Test("Each race sync tells the hook its view, and leaving tells it the race is gone")
     func coordinatorHook() async throws {
         let race = try RW.race("hooked")
@@ -341,9 +373,9 @@ struct RaceWatchFeedTests {
                                               defaults: defaults, clock: { RW.now })
         let feed = RaceWatchFeed(defaults: defaults)
         var calls: [(String, Bool)] = []
-        coordinator.onRaceView = { name, view, now in
+        coordinator.onRaceView = { name, view, myStepsRead, now in
             calls.append((name, view != nil))
-            feed.record(name, view: view, now: now)
+            feed.record(name, view: view, myStepsRead: myStepsRead, now: now)
         }
         _ = await coordinator.syncRace(named: "hooked")
         #expect(calls.map(\.0) == ["hooked"] && calls.map(\.1) == [true])
@@ -353,6 +385,78 @@ struct RaceWatchFeedTests {
         coordinator.didLeave(raceRecordName: "hooked")
         #expect(calls.last.map { $0.0 == "hooked" && !$0.1 } == true)
         #expect(feed.current(joined: service.joinedRaceNames, now: RW.now) == nil)
+    }
+
+    private static func hooked(_ race: Race, steps: HookSteps, defaults: UserDefaults)
+        -> (RaceSyncCoordinator, RaceWatchFeed, HookRaceService) {
+        let service = HookRaceService(race: race, others: [RW.entry("b", in: race, steps: 9_000)])
+        let center = FakeNotificationCenter(status: .provisional)
+        let coordinator = RaceSyncCoordinator(service: service, steps: steps,
+                                              notifications: NotificationService(center: center, defaults: defaults),
+                                              defaults: defaults, clock: { RW.now })
+        let feed = RaceWatchFeed(defaults: defaults)
+        coordinator.onRaceView = { name, view, myStepsRead, now in
+            feed.record(name, view: view, myStepsRead: myStepsRead, now: now)
+        }
+        return (coordinator, feed, service)
+    }
+
+    @Test("Health unreadable: the summary and its time stay as they were; a race that ended is still cleared")
+    func stepsUnreadable() async throws {
+        let race = try RW.race("hooked")
+        let steps = HookSteps(race: race)
+        let (coordinator, feed, service) = Self.hooked(race, steps: steps, defaults: RW.defaults())
+        _ = await coordinator.syncRace(named: "hooked")
+        let before = try #require(feed.current(joined: service.joinedRaceNames, now: RW.now))
+        #expect(before.steps == 4_000 && before.computedAt == RW.now)
+
+        // Locked: Health throws, and the field moved past my stale cloud entry.
+        steps.unreadable = true
+        service.entries = [RW.entry("_me", in: race, steps: 4_000), RW.entry("b", in: race, steps: 3_000),
+                           RW.entry("c", in: race, steps: 8_000)]
+        let later = RW.now.addingTimeInterval(2 * RW.hour)
+        let result = await coordinator.syncRace(named: "hooked", now: later)
+        guard case .stepsUnreadable = result else {
+            Issue.record("expected stepsUnreadable, got \(result)")
+            return
+        }
+        #expect(feed.current(joined: service.joinedRaceNames, now: later) == before)
+
+        // The race ended during a locked sync: gone from the watch all the same.
+        let ended = race.endDate.addingTimeInterval(RW.hour)
+        _ = await coordinator.syncRace(named: "hooked", now: ended)
+        #expect(feed.current(joined: service.joinedRaceNames, now: RW.now) == nil)
+    }
+
+    @Test("Health unreadable on the first sync: the summary is dated by my entry's last upload, not now")
+    func firstSyncUnreadable() async throws {
+        let race = try RW.race("hooked")
+        let steps = HookSteps(race: race)
+        steps.unreadable = true
+        let (coordinator, feed, service) = Self.hooked(race, steps: steps, defaults: RW.defaults())
+        service.entries.append(RW.entry("_me", in: race, steps: 2_000))
+        let later = RW.now.addingTimeInterval(5 * RW.hour)
+        _ = await coordinator.syncRace(named: "hooked", now: later)
+        let summary = try #require(feed.current(joined: service.joinedRaceNames, now: later))
+        #expect(summary.steps == 2_000 && summary.computedAt == RW.now)
+    }
+
+    @Test("Deleting community data clears every race from the feed through the forget-all hook")
+    func forgetAllClearsFeed() async throws {
+        let race = try RW.race("hooked")
+        let defaults = RW.defaults()
+        let (coordinator, feed, service) = Self.hooked(race, steps: HookSteps(race: race), defaults: defaults)
+        _ = await coordinator.syncRace(named: "hooked")
+        #expect(feed.current(joined: service.joinedRaceNames, now: RW.now) != nil)
+        var forgot = 0
+        coordinator.onForgetAll = {
+            forgot += 1
+            feed.removeAll()
+        }
+        coordinator.forgetAll()
+        #expect(forgot == 1)
+        #expect(feed.current(joined: service.joinedRaceNames, now: RW.now) == nil)
+        #expect(defaults.data(forKey: RaceWatchFeed.key) == nil)
     }
 }
 
@@ -384,11 +488,15 @@ private final class HookRaceService: RaceServicing {
     func isMine(_ entry: RaceEntry) -> Bool { entry.account == "_me" }
 }
 
-/// 4,000 steps in the first hour of the race.
+/// 4,000 steps in the first hour of the race; throws (Health locked) when
+/// `unreadable`.
 private final class HookSteps: RaceStepSource {
+    private struct Locked: Error {}
     let race: Race
+    var unreadable = false
     init(race: Race) { self.race = race }
     func stepBuckets(from start: Date, to end: Date) async throws -> [StepBucket] {
-        [StepBucket(start: race.startDate, end: race.startDate.addingTimeInterval(300), count: 4_000)]
+        if unreadable { throw Locked() }
+        return [StepBucket(start: race.startDate, end: race.startDate.addingTimeInterval(300), count: 4_000)]
     }
 }

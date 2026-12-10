@@ -71,16 +71,43 @@ final class RaceWatchFeed {
         }
     }
 
+    /// How long an unchanged summary keeps its `computedAt`: a sync that
+    /// changed nothing is not new content (no re-send, no complication
+    /// transfer) until the stored time is this old, then its time is moved
+    /// on so the watch does not dim numbers the phone has just confirmed.
+    static let unchangedRefreshAge: TimeInterval = 30 * 60
+
     /// A race view from the coordinator; nil when the race was let go
-    /// (final, vanished, left). Returns whether anything changed.
+    /// (final, vanished, left). `myStepsRead` false (Health locked, nothing
+    /// uploaded): my cloud entry holds old steps, so a stored summary is kept
+    /// as it was, with its real `computedAt`, and one first seen then is
+    /// dated by my entry's `syncedAt`; a race that ended or that I left is
+    /// still removed. Returns whether anything changed.
     @discardableResult
-    func record(_ raceRecordName: String, view: RaceSyncView?, now: Date) -> Bool {
-        let summary = view.flatMap { RaceWatchPick.summary(race: $0.race, standings: $0.standings, now: now) }
+    func record(_ raceRecordName: String, view: RaceSyncView?, myStepsRead: Bool = true, now: Date) -> Bool {
         var all = stored
-        guard all[raceRecordName] != summary else { return false }
+        let old = all[raceRecordName]
+        var summary = view.flatMap { RaceWatchPick.summary(race: $0.race, standings: $0.standings, now: now) }
+        if !myStepsRead, summary != nil {
+            if old != nil { return false }
+            guard let syncedAt = view?.standings.mine?.entry.syncedAt else { return false }
+            summary?.computedAt = min(syncedAt, now)
+        }
+        if let old, let new = summary, Self.sameContent(old, new),
+           now.timeIntervalSince(old.computedAt) < Self.unchangedRefreshAge {
+            return false
+        }
+        guard old != summary else { return false }
         all[raceRecordName] = summary
         stored = all
         return true
+    }
+
+    /// Equal apart from `computedAt`.
+    static func sameContent(_ lhs: WatchRaceSummary, _ rhs: WatchRaceSummary) -> Bool {
+        var rhs = rhs
+        rhs.computedAt = lhs.computedAt
+        return lhs == rhs
     }
 
     /// The summary for the watch: the best of the races still joined.
