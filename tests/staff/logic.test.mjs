@@ -6,7 +6,7 @@ import {
   groupReports, queue, topReason, removalPlan, buildSnapshot, SNAPSHOT_LIMIT, actionFields,
   filterByAuthor, countRecent, activity, DAY, parseWaypoints, routePath, describeError, isGone,
   isNotAllowed, describeItem, typeOfRecordType, reasonLabel, knownType, effectiveType, reopenFailedRemovals,
-  targetsToCheck, isValidRecordName,
+  targetsToCheck, isValidRecordName, TYPES, OWNER_REQUEST_TYPES, sortRaceEntries, isOwnerRequestOnly, reasonLabelFor,
 } from '../../docs/staff/logic.js';
 import { removeItem, dismissItem } from '../../docs/staff/actions.js';
 import { plain, pagedQuery, buildQuery, hasMorePages, fetchExisting } from '../../docs/staff/ck.js';
@@ -136,7 +136,7 @@ function fakeStore({ related = [], failCreate = false, failDeletes = 0 } = {}) {
 }
 
 test('Remove writes the action with its snapshot before deleting anything', async () => {
-  const votes = [{ recordName: 'v1' }, { recordName: 'v2' }];
+  const votes = [{ recordName: 'v1', fields: { targetRecordName: 'p1' } }, { recordName: 'v2', fields: { targetRecordName: 'p1' } }];
   const store = fakeStore({ related: votes });
   const record = { recordType: 'WocketAchievement', recordName: 'p1', created: 1, fields: { message: 'x' } };
   const { related, relatedError } = await removeItem(store, { type: 'post', record, reason: 'spam', reportCount: 3 });
@@ -358,7 +358,7 @@ test('the age filter is a typed timestamp on the creation time, newest first', (
 // MARK: Third critic run
 
 test('failed related deletes are reported, not thrown: the item is already gone', async () => {
-  const store = fakeStore({ related: [{ recordName: 'v1' }] });
+  const store = fakeStore({ related: [{ recordName: 'v1', fields: { targetRecordName: 'r1' } }] });
   const realDelete = store.delete;
   let n = 0;
   store.delete = async (names) => { n += 1; if (n === 2) throw { ckErrorCode: 'THROTTLED' }; return realDelete(names); };
@@ -400,4 +400,123 @@ test('one bad name or record error leaves the rest of the lookup intact', async 
 test('a challenge with an impossible date still reads', () => {
   const item = describeItem('challenge', { fields: { title: 'T', startDate: 1e16, endDate: 1e16 } });
   assert.match(item.lines[0], /\?/);
+});
+
+// MARK: Races (feat/races-staff-dashboard)
+// The app writes `targetType` "race" for a race and "raceEntry" for a racer
+// (`CommunityReport.Kind.targetType`), and reason "ownerRequest" when a
+// race's creator asks for it to be deleted (`RaceDeletion.requestRecord`).
+
+test('race reports are classified by the record\'s own type, as challenges are', () => {
+  assert.equal(knownType('race'), 'race');
+  assert.equal(knownType('raceEntry'), 'raceEntry');
+  assert.equal(typeOfRecordType('Race'), 'race');
+  assert.equal(typeOfRecordType('RaceEntry'), 'raceEntry');
+  assert.equal(effectiveType({ type: 'race' }, { recordType: 'Race' }), 'race');
+  assert.equal(effectiveType({ type: 'raceEntry' }, { recordType: 'RaceEntry' }), 'raceEntry');
+  assert.equal(effectiveType({ type: 'race' }, { recordType: 'ChallengeEntry' }), undefined, 'a report naming a non-community record stays dismiss-only');
+  assert.equal(effectiveType({ type: 'race' }, { recordType: 'WocketAchievement' }), 'post', 'the record, not the report, decides');
+  assert.equal(effectiveType({ type: 'race' }, null), 'race', 'an already-gone race still reads as a race');
+  assert.deepEqual(OWNER_REQUEST_TYPES, ['challenge', 'race']);
+});
+
+test('races and race entries are not browsable; the existing kinds still are', () => {
+  const browsable = Object.keys(TYPES).filter((k) => TYPES[k].browse !== false);
+  assert.deepEqual(browsable, ['route', 'post', 'challenge', 'name']);
+});
+
+test('removing a race deletes it, then every entry whose raceRecordName is the race', () => {
+  assert.deepEqual(removalPlan('race', 'race1'), {
+    item: { recordType: 'Race', recordName: 'race1' },
+    related: [{ recordType: 'RaceEntry', field: 'raceRecordName', value: 'race1' }],
+  });
+});
+
+test('removing one race entry deletes only that entry', () => {
+  assert.deepEqual(removalPlan('raceEntry', 'entry1'), { item: { recordType: 'RaceEntry', recordName: 'entry1' }, related: [] });
+});
+
+test('Remove on a race snapshots, deletes the race, then finds and deletes its entries', async () => {
+  const entries = [{ recordName: 'e1', fields: { raceRecordName: 'race1' } }, { recordName: 'e2', fields: { raceRecordName: 'race1' } },
+    { recordName: 'other', fields: { raceRecordName: 'race2' } }];
+  const store = fakeStore({ related: entries });
+  const record = { recordType: 'Race', recordName: 'race1', created: 1,
+                   fields: { title: 'Sprint', emoji: '🏁', targetSteps: 50000, authorName: 'Ann' } };
+  const { related, relatedError } = await removeItem(store, { type: 'race', record, reason: 'other', reportCount: 1 });
+  assert.equal(related, 2);
+  assert.equal(relatedError, null);
+  assert.deepEqual(store.calls.map((c) => c[0]), ['create', 'delete', 'query', 'delete']);
+  assert.equal(store.calls[0][2].targetType, 'race');
+  assert.equal(JSON.parse(store.calls[0][2].snapshot).fields.title, 'Sprint');
+  assert.deepEqual(store.calls[1][1], ['race1']);
+  assert.deepEqual(store.calls[2], ['query', 'RaceEntry', ['raceRecordName', 'race1']]);
+  assert.deepEqual(store.calls[3][1], ['e1', 'e2'], 'an entry of another race that the query let through stays');
+});
+
+test('a related record the query let through by mistake is never deleted', async () => {
+  const store = fakeStore({ related: [{ recordName: 'v9', fields: { targetRecordName: 'p2' } }, { recordName: 'v0', fields: {} }] });
+  const record = { recordType: 'WocketAchievement', recordName: 'p1', created: 1, fields: {} };
+  const { related } = await removeItem(store, { type: 'post', record, reason: 'spam' });
+  assert.equal(related, 0);
+  assert.deepEqual(store.calls.map((c) => c[0]), ['create', 'delete', 'query']);
+});
+
+test('Remove on one race entry touches nothing else', async () => {
+  const store = fakeStore({ related: [{ recordName: 'should-not-go' }] });
+  const record = { recordType: 'RaceEntry', recordName: 'e1', created: 1, fields: { displayName: 'MistyOak', raceRecordName: 'race1' } };
+  const { related } = await removeItem(store, { type: 'raceEntry', record, reason: 'offensive' });
+  assert.equal(related, 0);
+  assert.deepEqual(store.calls.map((c) => c[0]), ['create', 'delete']);
+  assert.equal(store.calls[0][2].targetType, 'raceEntry');
+  assert.deepEqual(store.calls[1][1], ['e1']);
+});
+
+test('a race and an entry read as the app shows them', () => {
+  const start = Date.UTC(2026, 11, 1);
+  const end = Date.UTC(2026, 11, 8);
+  assert.deepEqual(describeItem('race', { fields: { title: 'Sprint', emoji: '🏁', targetSteps: 50000, startDate: start, endDate: end, authorName: 'Ann' } }),
+    { title: '🏁 Sprint', lines: ['2026-12-01 to 2026-12-08', 'First to 50,000 steps'] });
+  assert.deepEqual(describeItem('raceEntry', { fields: { displayName: 'MistyOak', emoji: '🦊', steps: 12345, raceRecordName: 'race1' } }),
+    { title: '🦊 MistyOak', lines: ['12,345 steps', 'In race race1'] });
+  assert.equal(describeItem('raceEntry', { fields: { steps: 1, finishedAt: end } }).lines[0], '1 step · finished 2026-12-08');
+  assert.equal(describeItem('raceEntry', { fields: { steps: 1, finishedAt: end, leftAt: start } }).lines[0], '1 step · left 2026-12-01');
+  assert.deepEqual(describeItem('race', { recordName: 'race1', fields: {} }), { title: 'Race', lines: ['? to ?', 'First to 0 steps'] });
+});
+
+test('a race\'s entries list most steps first, ties by name', () => {
+  const e = (name, steps) => ({ recordName: name, fields: { displayName: name, steps } });
+  assert.deepEqual(sortRaceEntries([e('b', 5), e('a', 5), e('c', 9), { recordName: 'x', fields: {} }]).map((r) => r.recordName),
+    ['c', 'a', 'b', 'x']);
+});
+
+test('an owner request on a race reads as one only from the race\'s creator, and offers no Suspend', () => {
+  const group = groupReports([report('race1', 10, { targetType: 'race', reason: 'ownerRequest' })])[0];
+  assert.ok(isOwnerRequestOnly(group));
+  assert.equal(topReason(group), 'other', 'a removal never defaults to the request');
+  const race = { recordType: 'Race', recordName: 'race1', creator: '_owner', fields: {} };
+  assert.equal(reasonLabelFor('ownerRequest', group, race, (_, who) => who === '_owner'), 'Owner asked to delete it');
+  assert.equal(reasonLabelFor('ownerRequest', group, race, () => false), 'Says the owner asked (not from the owner\'s account)');
+});
+
+test('a Race and a RaceEntry keep their creator (for Suspend and the owner check)', () => {
+  for (const recordType of ['Race', 'RaceEntry']) {
+    const out = plain({ recordName: 'x', recordType, created: { timestamp: 1, userRecordName: '_u' }, fields: {} });
+    assert.equal(out.creator, '_u');
+  }
+});
+
+test('races are found unsorted (Race has no sort index); everything else stays newest first', () => {
+  assert.deepEqual(buildQuery('Race', { createdBy: '_u', sorted: false }), {
+    recordType: 'Race',
+    filterBy: [{ systemFieldName: 'createdUserRecordName', comparator: 'EQUALS', fieldValue: { value: { recordName: '_u' }, type: 'REFERENCE' } }],
+  });
+  assert.deepEqual(buildQuery('Challenge').sortBy, [{ systemFieldName: 'createdTimestamp', ascending: false }]);
+});
+
+test('unknown kinds are handled as before: dismiss only, no removal plan', () => {
+  assert.equal(knownType('racer'), undefined, 'the app\'s Kind raw value is not a targetType');
+  assert.equal(knownType('Race'), undefined);
+  assert.equal(effectiveType({ type: 'racer' }, null), undefined);
+  assert.throws(() => removalPlan('racer', 'x'));
+  assert.deepEqual(describeItem('racer', { recordName: 'x', fields: { title: 'T' } }), { title: 'x', lines: [] });
 });

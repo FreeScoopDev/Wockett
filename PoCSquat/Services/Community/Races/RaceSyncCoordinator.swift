@@ -211,7 +211,7 @@ final class RaceSyncCoordinator {
 
             // Health is unreadable while the phone is locked, which is when
             // most background wakes come: skip the upload, but still read the
-            // field and decide pings from my entry as last uploaded.
+            // field for the pings that don't depend on my total (see `record`).
             var tally: RaceTally?
             do {
                 tally = try await RaceProgress.myTally(race: race, source: steps, now: now)
@@ -234,7 +234,7 @@ final class RaceSyncCoordinator {
             let entries = try await service.fetchEntries(for: race, now: now)
             let result = view(race, entries, now: now)
             try Task.checkCancellation()
-            await record(result, info: info, now: now)
+            await record(result, info: info, myStepsRead: tally != nil, now: now)
             return tally == nil ? .stepsUnreadable(result) : .synced(result)
         } catch {
             // Offline, or CloudKit or Health failed: keep what was seen last.
@@ -255,10 +255,21 @@ final class RaceSyncCoordinator {
 
     /// Compares with the last standings, pings, stores the new ones, and
     /// lets the race go once its result is final.
-    private func record(_ result: RaceSyncView, info: RaceSyncInfo, now: Date) async {
+    ///
+    /// `myStepsRead` false (Health unreadable, nothing uploaded): my row in
+    /// the cloud is stale and my real total is usually higher, so places
+    /// mean nothing. The previous places and my key are kept, which leaves
+    /// no passer to find (never "passed", and the 3-hour limit is not
+    /// started), so a real pass pings at the next sync that reads my steps. Phase, finishers and the final
+    /// state are stored and their pings still fire.
+    private func record(_ result: RaceSyncView, info: RaceSyncInfo, myStepsRead: Bool, now: Date) async {
         let name = result.race.recordName
-        let current = RaceSnapshot(result.standings)
         let stored = memory.record(name)
+        var current = RaceSnapshot(result.standings)
+        if !myStepsRead && !current.isFinal {
+            current.places = stored?.snapshot?.places ?? [:]
+            current.myKey = stored?.snapshot?.myKey
+        }
         let pings = RacePingDecision.decide(previous: stored?.snapshot, current: current, now: now,
                                             settings: settings.pingSettings(raceRecordName: name),
                                             lastPassedPing: stored?.lastPassedPing)
