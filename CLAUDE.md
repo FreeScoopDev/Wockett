@@ -344,9 +344,14 @@ way unless there's a strong reason; adding the first one is a real decision.
   the one layer between the service's rows and the views is
   `RaceRacerRow` (`RaceWording.swift`, which also holds every sentence the
   screens say). Everything a screen needs comes in a `RaceEnvironment`
-  (`RaceSync.swift`; `.live` in the app). **`RaceSync.refresh(_:env:)` is
-  the notification-free refresh**: read my steps, upload my entry, fetch
-  the others; a background task can call it as is. Links are `RaceLink`
+  (`RaceSync.swift`; `.live` in the app). **There is one sync path:**
+  `RaceSync.refresh(_:env:)` is the screens' wrapper (one in-flight refresh
+  per race, `fresh`, the 20 s bound, results as `RaceRefreshSnapshot`)
+  around `env.coordinator.syncRace(named:quiet:)`; never add a second
+  upload or fetch path. The track screen's refresh is `looking`/quiet:
+  standings stored, no ping for what the person is looking at. The Debug
+  seed and tests give the environment its own coordinator on a
+  notification center that delivers nothing (or records). Links are `RaceLink`
   (`/r/?id=`, same rule as `ChallengeLink`) through `RaceLinkInbox`, handled
   in `.task` as well as `onChange` like challenge links, into
   `CommunityDestination.race`. Private labels are `RaceLabelStore`
@@ -375,7 +380,11 @@ way unless there's a strong reason; adding the first one is a real decision.
   still runs. Joining never prompts for notification permission (quiet
   delivery from first launch; the full prompt stays with Settings). A tap
   on a race ping leaves `NotificationService.pendingRaceRecordName`
-  (persisted, `NotificationAction.openRace`).
+  (persisted, `NotificationAction.openRace`), which the app root hands to
+  `RaceLinkInbox.takePendingRace(from:)` on that action and from `.task`.
+  Create/join call `didJoin`, leave/cancel `didLeave`, the track menu's
+  per-race mute `setMuted`, data deletion `forgetAll()`; `labelFor` reads
+  `RaceLabelStore`.
 - **The website's help page is generated.** Edit `Help/HelpGuide.json` (copy, ids,
   screenshots, What's new), run `python3 scripts/help_page.py`, and commit both;
   never hand-edit `docs/help.html`. `--check` fails if they disagree, and runs in
@@ -418,7 +427,7 @@ way unless there's a strong reason; adding the first one is a real decision.
   Races `races.card`, `races.all`, `races.root`, `races.start`,
   `races.row`, `races.notice`, `race.root`, `race.course` (its value reads
   the standings), `race.headline`, `race.row`, `race.share`, `race.leave`,
-  `race.delete`, `race.join`, `race.create.root`, `race.create.title`,
+  `race.delete`, `race.mute`, `race.muted`, `race.join`, `race.create.root`, `race.create.title`,
   `race.create.submit` and `race.create.error`. Launch with
   `-WKTUITest -WKTLocationOff -WKTChosenStart` to start with "Test Place" chosen.
 - **Tab bar buttons are addressed by visible title**, not identifier — iOS 26

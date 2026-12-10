@@ -581,12 +581,15 @@ struct RaceModelsTests {
         gate.armed = true
         gate.release()
         _ = try await before.value
-        // Every deadline started so far began before the fresh refresh ran
-        // its own (whose deadline task is queued behind this test's turn).
-        let startedBeforeTheFreshOne = deadlines.started
         await gate.held()
-        // Time passes: past every deadline that began while the first ran,
-        // inside the fresh refresh's own.
+        // The fresh refresh is held in its own read now, so its own deadline
+        // is the last one started (its sleeper is queued ahead of its work).
+        // Every one before it began while the first ran or while it waited
+        // (an outer bound around the wait would be one of them).
+        try #require(deadlines.started >= 2)
+        let startedBeforeTheFreshOne = deadlines.started - 1
+        // Time passes: past every deadline that began before the fresh
+        // refresh's own, inside that one.
         deadlines.pass(startedBefore: startedBeforeTheFreshOne)
         gate.release()
         await mine.value
@@ -770,7 +773,8 @@ struct RaceModelsTests {
 
     @Test func stepsUnreadableStillShowsTheOthersWithTheHealthHint() async throws {
         let h = harness(stepSource: UnreadableSteps())
-        let race = try othersRace(in: h.store, startIn: -hour, racers: 2)
+        // A day in (the hint waits that long), before halfway (joining is open).
+        let race = try othersRace(in: h.store, startIn: -30 * hour, racers: 2)
         let model = RaceTrackModel(recordName: race.recordName, env: h.env)
         await model.load()
         #expect(await model.join(emoji: "🦊"))
