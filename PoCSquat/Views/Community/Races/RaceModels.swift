@@ -43,10 +43,19 @@ final class RacesListModel {
     /// Every joined race: fetched, my steps uploaded, standings refreshed. A
     /// race that is gone (cancelled, removed, hidden) drops out of the list; a
     /// race that fails to refresh keeps its last standings.
+    /// `restoreJoins` runs once per launch: it finds this account's races
+    /// after a reinstall or on a second phone.
+    private static var restored = false
+
     func load() async {
         guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false; didLoad = true }
+        if !Self.restored {
+            if (try? await RaceSync.bounded(env) { [env] in try await env.service.restoreJoins() }) != nil {
+                Self.restored = true
+            }
+        }
         var failed: String?
         var fresh: [Item] = []
         for name in env.service.joinedRaceNames.sorted() {
@@ -213,7 +222,7 @@ final class RaceTrackModel {
         isBusy = true
         defer { isBusy = false }
         do {
-            try await RaceSync.bounded(env) { [env] in try await env.service.leave(race) }
+            try await RaceSync.bounded(env) { [env] in try await env.service.leave(race, now: env.now()) }
             return true
         } catch {
             actionMessage = RaceWording.failure(error)
@@ -233,13 +242,16 @@ final class RaceTrackModel {
     @discardableResult
     func deleteRace() async -> Bool {
         guard let race, isCreator, !isBusy else { return false }
+        let mine = (snapshot?.entries ?? []).filter(env.service.isMine)
         isBusy = true
         defer { isBusy = false }
         do {
             try await RaceSync.bounded(env) { [env] in
                 try await env.deleteRecord(race.id)
-                // Best effort: an entry left behind belongs to a race nobody can open.
-                try? await env.service.leave(race)
+                // Best effort: my entry goes too (an entry left behind belongs
+                // to a race nobody can open), then this phone forgets the race.
+                for entry in mine { try? await env.deleteRecord(entry.id) }
+                try? await env.service.leave(race, now: env.now())
             }
             env.markDeleted(race.id)
             return true

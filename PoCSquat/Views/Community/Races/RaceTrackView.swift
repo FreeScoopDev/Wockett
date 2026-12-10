@@ -344,10 +344,11 @@ struct RaceTrackView: View {
     }
 
     private var leaveMessage: String {
-        if model.isCreator {
-            return "Your entry is deleted. The race goes on for everyone else; you can still cancel or delete it from here."
+        let started = model.race.map { model.env.now() >= $0.startDate } ?? false
+        if started {
+            return "You stay in the standings with the steps you have, marked as left, and your steps stop counting. The race goes on for everyone else."
         }
-        return "Your entry is deleted and you leave the standings. You can join again with the link while joining is open."
+        return "The race hasn't started, so your entry is deleted. You can join again with the link while joining is open."
     }
 
     private var deletionTitle: String {

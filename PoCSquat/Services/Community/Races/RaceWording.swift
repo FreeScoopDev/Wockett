@@ -44,7 +44,8 @@ struct RaceRacerRow: Identifiable, Equatable {
             return RaceRacerRow(id: entry.id.recordName, place: standing.place, emoji: entry.emoji,
                                 name: mine ? entry.displayName : labels.displayName(entry.displayName, account: entry.account),
                                 generatedName: entry.displayName, steps: entry.steps, syncedAt: entry.syncedAt,
-                                isMine: mine, account: entry.account, entry: entry)
+                                isMine: mine, account: entry.account, hasLeft: standing.hasLeft,
+                                isHidden: standing.isHidden, entry: entry)
         }
     }
 }

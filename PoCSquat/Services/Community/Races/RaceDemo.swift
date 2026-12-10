@@ -85,7 +85,7 @@ enum RaceDemo {
             store.insert(named, creator: creator)
         }
         func entry(_ race: String, _ id: String, name: String, emoji: String, steps: Int, syncedAgo: TimeInterval,
-                   creator: String, finishedAt: Date? = nil) {
+                   creator: String, finishedAt: Date? = nil, leftAgo: TimeInterval? = nil) {
             let record = CKRecord(recordType: RaceEntry.recordType, recordID: CKRecord.ID(recordName: "\(race)-\(id)"))
             record["raceRecordName"] = race
             record["displayName"] = name
@@ -93,6 +93,7 @@ enum RaceDemo {
             record["steps"] = steps
             record["syncedAt"] = now.addingTimeInterval(-syncedAgo)
             record["finishedAt"] = finishedAt
+            record["leftAt"] = leftAgo.map { now.addingTimeInterval(-$0) }
             store.insert(record, creator: creator)
             if creator == me { joined[race] = record.recordID.recordName }
         }
@@ -105,7 +106,8 @@ enum RaceDemo {
         entry("demo-running", "a", name: "BraveOtter42", emoji: "🐢", steps: 22_640, syncedAgo: 2 * hour, creator: "_demo_a")
         entry("demo-running", "b", name: "CalmFinch8", emoji: "🐝", steps: 21_900, syncedAgo: 25 * 60, creator: "_demo_b")
         entry("demo-running", "c", name: "MightyElk15", emoji: "🦖", steps: 12_350, syncedAgo: 9 * hour, creator: "_demo_c")
-        entry("demo-running", "d", name: "QuietLynx3", emoji: "🐧", steps: 4_100, syncedAgo: 26 * hour, creator: "_demo_d")
+        entry("demo-running", "d", name: "QuietLynx3", emoji: "🐧", steps: 4_100, syncedAgo: 26 * hour, creator: "_demo_d",
+              leftAgo: 26 * hour)
         mySteps[runningStart] = 21_400
 
         // Upcoming: tomorrow at 8.
