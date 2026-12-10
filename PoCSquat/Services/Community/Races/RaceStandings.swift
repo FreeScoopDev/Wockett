@@ -16,6 +16,44 @@ struct RaceStanding: Equatable {
     let place: Int
     /// Steps behind the nearest racer with a better place; nil in first place.
     let gapToAhead: Int?
+
+    /// The racer left the race after it started: shown as left, ranked by
+    /// the steps (and any finish) the entry had.
+    var hasLeft: Bool { entry.hasLeft }
+    /// Community hides this racer: show "Hidden racer", no name or emoji.
+    var isHidden: Bool { entry.isHidden }
+}
+
+/// Who the racers of a race are, from every valid entry read: one entry per
+/// account (the newest `syncedAt`), taken in the order the accounts first
+/// created an entry, and only the first `RaceRules.maxRacers`. The 8-racer
+/// cap and one entry per account are enforced here, by every reader, not
+/// only at join time. Pure; the service and the screens both use it.
+enum RaceRoster {
+    static func racers(_ entries: [RaceEntry]) -> [RaceEntry] {
+        // An entry with no account (never from CloudKit) is its own racer.
+        let byAccount = Dictionary(grouping: entries) { $0.account ?? "entry:" + $0.id.recordName }
+        let kept: [(entry: RaceEntry, firstCreated: Date?)] = byAccount.values.compactMap { group in
+            let newest = group.max { lhs, rhs in
+                switch (lhs.syncedAt, rhs.syncedAt) {
+                case let (left?, right?) where left != right: return left < right
+                case (.none, .some): return true
+                case (.some, .none): return false
+                default: return lhs.id.recordName > rhs.id.recordName
+                }
+            }
+            return newest.map { ($0, group.compactMap(\.createdAt).min()) }
+        }
+        let ordered = kept.sorted { lhs, rhs in
+            switch (lhs.firstCreated, rhs.firstCreated) {
+            case let (left?, right?) where left != right: return left < right
+            case (.some, .none): return true
+            case (.none, .some): return false
+            default: return lhs.entry.id.recordName < rhs.entry.id.recordName
+            }
+        }
+        return ordered.prefix(RaceRules.maxRacers).map(\.entry)
+    }
 }
 
 struct RaceStandings: Equatable {
@@ -52,10 +90,16 @@ struct RaceStandings: Equatable {
 
     /// `isMine` says which entry is the viewer's (the service knows: the
     /// account that created it, or the entry this phone joined with).
+    /// `entries` are the racers (`RaceRoster.racers`), hidden and left ones
+    /// included: every viewer gets the same standings. A left entry is
+    /// ranked like any other; it never syncs again, so it is not waited for
+    /// (it counts as synced) and does not need to finish for "everyone
+    /// finished".
     static func compute(race: Race, entries: [RaceEntry], now: Date,
                         isMine: (RaceEntry) -> Bool = { _ in false }) -> RaceStandings {
         let places = rank(entries)
-        let everyoneFinished = entries.count >= 2 && entries.allSatisfy(\.hasFinished)
+        let stillRacing = entries.filter { !$0.hasLeft }
+        let everyoneFinished = entries.count >= 2 && !stillRacing.isEmpty && stillRacing.allSatisfy(\.hasFinished)
         let nobodyJoined = now >= race.halfway && entries.count <= 1
 
         let phase: RacePhase
@@ -85,13 +129,13 @@ struct RaceStandings: Equatable {
         } else if nobodyJoined {
             endMoment = race.halfway
         } else if everyoneFinished {
-            endMoment = entries.compactMap(\.finishedAt).max()
+            endMoment = stillRacing.compactMap(\.finishedAt).max()
         } else {
             endMoment = race.endDate
         }
 
         func syncedBy(_ moment: Date) -> (RaceEntry) -> Bool {
-            { entry in (entry.syncedAt.map { $0 >= moment }) ?? false }
+            { entry in entry.hasLeft || (entry.syncedAt.map { $0 >= moment }) ?? false }
         }
         let winnerConfirmed = winningMoment.map { entries.allSatisfy(syncedBy($0)) } ?? false
         let pastGrace = now >= race.endDate.addingTimeInterval(RaceRules.resultGrace)

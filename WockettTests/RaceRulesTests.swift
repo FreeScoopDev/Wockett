@@ -79,6 +79,19 @@ struct RaceRulesTests {
         #expect(draft(emoji: "AB").problems(now: now) == [.emojiInvalid])
     }
 
+    /// A6: one character is not enough; the first scalar must be shown as an
+    /// emoji, and what follows may only be emoji modifiers or joined emoji.
+    @Test func emojiRuleRefusesMarksAndText() {
+        for good in ["👩‍💻", "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "#️⃣", "✌🏿", "☺️"] {
+            #expect(RaceRules.isSingleEmoji(good), "\(good) is one emoji")
+        }
+        // One character each, but not emoji.
+        for bad in ["1\u{0301}", "#\u{0301}", "🏁\u{0301}", "☺", "✌", "👩\u{200D}", "1\u{20E3}\u{0301}"] {
+            #expect(bad.count == 1)
+            #expect(!RaceRules.isSingleEmoji(bad), "\(bad.unicodeScalars.map(\.value)) is not one emoji")
+        }
+    }
+
     @Test func everyProblemIsReported() throws {
         let bad = draft(title: "", emoji: "x", target: 1, days: 99, startIn: 0)
         #expect(bad.problems(now: now) == [.titleEmpty, .emojiInvalid, .targetTooLow, .lengthTooLong, .startTooSoon])

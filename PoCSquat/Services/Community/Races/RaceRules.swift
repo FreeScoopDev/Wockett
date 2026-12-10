@@ -19,6 +19,9 @@ enum RaceRules {
     static let maxStartLead: TimeInterval = 14 * 86_400
     static let maxTitleLength = 40
     static let maxRacers = 8
+    /// Readers fetch at most this many entry records for one race (or for
+    /// one account when restoring joins) before reducing them to racers.
+    static let maxEntriesRead = 200
     /// More steps than this per day since the start is a tampered entry.
     static let maxStepsPerDay = 100_000
     /// A result is final this long after the deadline, synced or not.
@@ -51,17 +54,43 @@ enum RaceRules {
         (minTargetSteps...maxTargetSteps).contains(steps)
     }
 
-    /// Exactly one character, and that character is an emoji (a keycap or a
-    /// flag counts; a plain digit or letter does not).
+    /// Exactly one character, and that character is an emoji. The first
+    /// scalar is an emoji shown as an emoji by default, or an emoji followed
+    /// by U+FE0F (so "❤️" and "1️⃣" pass, a bare "1", "#" or "©" does not),
+    /// or a skin-tone modifier base followed by a skin tone.
+    /// Later scalars may only be U+FE0F, the keycap U+20E3, a skin tone, a
+    /// regional indicator (flags), a tag (subdivision flags), or a ZWJ
+    /// followed by an emoji. A digit plus a combining mark is one character
+    /// but not an emoji.
     static func isSingleEmoji(_ text: String) -> Bool {
-        guard text.count == 1, let character = text.first,
-              let first = character.unicodeScalars.first
-        else { return false }
-        let properties = first.properties
-        guard properties.isEmoji else { return false }
-        // "1" and "#" are emoji by the Unicode property; only with more
-        // scalars (a keycap) or default emoji presentation are they emoji.
-        return properties.isEmojiPresentation || character.unicodeScalars.count > 1
+        guard text.count == 1, let character = text.first else { return false }
+        let scalars = Array(character.unicodeScalars)
+        guard let first = scalars.first, first.properties.isEmoji else { return false }
+        let second = scalars.count > 1 ? scalars[1] : nil
+        // A skin tone after a modifier base ("✌🏿", as keyboards type it)
+        // also shows it as an emoji.
+        let presented = first.properties.isEmojiPresentation || second == variationSelector16
+            || (first.properties.isEmojiModifierBase && second.map { (0x1F3FB...0x1F3FF).contains($0.value) } == true)
+        guard presented else { return false }
+        for index in scalars.indices.dropFirst() {
+            let scalar = scalars[index]
+            if scalar == zeroWidthJoiner {
+                // A joiner must join another emoji.
+                guard index + 1 < scalars.count, scalars[index + 1].properties.isEmoji else { return false }
+                continue
+            }
+            if scalars[index - 1] == zeroWidthJoiner { continue }   // checked at the joiner
+            guard isModifier(scalar.value) else { return false }
+        }
+        return true
+    }
+
+    private static let variationSelector16: Unicode.Scalar = "\u{FE0F}"
+    private static let zeroWidthJoiner: Unicode.Scalar = "\u{200D}"
+    /// U+FE0F, the keycap, skin tones, regional indicators and tags.
+    private static func isModifier(_ value: UInt32) -> Bool {
+        value == 0xFE0F || value == 0x20E3 || (0x1F3FB...0x1F3FF).contains(value)
+            || (0x1F1E6...0x1F1FF).contains(value) || (0xE0020...0xE007F).contains(value)
     }
 
     /// The title as stored: trimmed of surrounding spaces and new lines.

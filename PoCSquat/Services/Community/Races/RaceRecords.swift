@@ -23,6 +23,7 @@ import CloudKit
 //   steps          Int64       Health steps since the race's start, capped at the deadline
 //   finishedAt     Date/Time   when the racer's total crossed the target; absent until then
 //   syncedAt       Date/Time   when the racer's phone last worked out `steps`
+//   leftAt         Date/Time   when the racer left a started race; absent while racing
 //
 // No query lists races: a race is opened only by its record name (a link).
 
@@ -119,11 +120,23 @@ struct RaceEntry: Identifiable, Equatable {
     let finishedAt: Date?
     /// When this racer's phone last worked out `steps`. Nil if it never said.
     let syncedAt: Date?
+    /// When this racer left a race that had started. A left entry stays in
+    /// the race with the steps (and any `finishedAt`) it had, and is no
+    /// longer synced. Nil while racing.
+    let leftAt: Date?
     /// The account that created it (CloudKit's creator).
     let account: String?
+    /// When the record was created; racers are taken in this order (see
+    /// `RaceRoster`). Nil when unknown (a record built in memory).
+    let createdAt: Date?
+    /// Set by the service from Community moderation (reported, blocked,
+    /// suspended). A hidden entry still counts in the standings, the cap and
+    /// "nobody joined"; screens show it as "Hidden racer", no name or emoji.
+    var isHidden: Bool
 
     var author: CommunityAuthor { CommunityAuthor(name: displayName, account: account) }
     var hasFinished: Bool { finishedAt != nil }
+    var hasLeft: Bool { leftAt != nil }
 
     /// The most steps an entry may carry at `now`: 100,000 for every day
     /// since the start, counting a started day as whole, at least one day.
@@ -133,12 +146,23 @@ struct RaceEntry: Identifiable, Equatable {
         return days * RaceRules.maxStepsPerDay
     }
 
+    /// `finishedAt` if it can be true, else nil: the steps reach the target,
+    /// and it is not after `now`, not after the deadline, and not earlier
+    /// than the start plus the time the target takes at 100,000 steps a day.
+    static func acceptedFinish(_ finishedAt: Date?, steps: Int, race: Race, now: Date) -> Date? {
+        guard let finishedAt, steps >= race.targetSteps else { return nil }
+        let fastest = race.startDate.addingTimeInterval(
+            Double(race.targetSteps) / Double(RaceRules.maxStepsPerDay) * 86_400)
+        guard finishedAt <= now, finishedAt <= race.endDate, finishedAt >= fastest else { return nil }
+        return finishedAt
+    }
+
     /// Nil for an entry that is not one of `race`'s, misses a required field,
     /// or is tampered: negative steps, or more than `maxSteps`. A `finishedAt`
-    /// is kept only when the steps reach the target and it lies between the
-    /// start and the deadline. A bad emoji falls back to the default.
-    /// `creator` is a seam for tests.
-    init?(record: CKRecord, race: Race, now: Date, creator: CKRecord.ID? = nil) {
+    /// is kept only when `acceptedFinish` accepts it. A bad emoji falls back
+    /// to the default. `creator` and `createdAt` are seams for tests
+    /// (`createdAt` nil reads the record's own creation date).
+    init?(record: CKRecord, race: Race, now: Date, creator: CKRecord.ID? = nil, createdAt: Date? = nil) {
         guard record.recordType == Self.recordType,
               let raceRecordName = record["raceRecordName"] as? String,
               raceRecordName == race.recordName,
@@ -153,19 +177,18 @@ struct RaceEntry: Identifiable, Equatable {
         let emoji = record["emoji"] as? String ?? ""
         self.emoji = RaceRules.isSingleEmoji(emoji) ? emoji : Self.defaultEmoji
         self.steps = steps
-        if let finished = record["finishedAt"] as? Date, steps >= race.targetSteps,
-           finished >= race.startDate, finished <= race.endDate {
-            self.finishedAt = finished
-        } else {
-            self.finishedAt = nil
-        }
+        self.finishedAt = Self.acceptedFinish(record["finishedAt"] as? Date, steps: steps, race: race, now: now)
         self.syncedAt = record["syncedAt"] as? Date
+        self.leftAt = record["leftAt"] as? Date
         self.account = CommunityAuthor.account(of: record, creator: creator)
+        self.createdAt = createdAt ?? record.creationDate
+        self.isHidden = false
     }
 
     /// An entry built in memory (tests, previews and the fake store).
     init(id: CKRecord.ID, raceRecordName: String, displayName: String, emoji: String, steps: Int,
-         finishedAt: Date?, syncedAt: Date?, account: String?) {
+         finishedAt: Date?, syncedAt: Date?, account: String?, leftAt: Date? = nil, createdAt: Date? = nil,
+         isHidden: Bool = false) {
         self.id = id
         self.raceRecordName = raceRecordName
         self.displayName = displayName
@@ -174,6 +197,9 @@ struct RaceEntry: Identifiable, Equatable {
         self.finishedAt = finishedAt
         self.syncedAt = syncedAt
         self.account = account
+        self.leftAt = leftAt
+        self.createdAt = createdAt
+        self.isHidden = isHidden
     }
 
     /// A new RaceEntry record: no steps yet, synced at `now`.
@@ -192,6 +218,12 @@ struct RaceEntry: Identifiable, Equatable {
         record["steps"] = max(0, steps)
         record["finishedAt"] = finishedAt
         record["syncedAt"] = syncedAt
+        return record
+    }
+
+    /// `record` marked as left at `date` (leaving a started race).
+    static func left(_ record: CKRecord, at date: Date) -> CKRecord {
+        record["leftAt"] = date
         return record
     }
 }

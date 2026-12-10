@@ -15,10 +15,13 @@ struct RaceStandingsTests {
 
     private func at(_ hours: Double) -> Date { start.addingTimeInterval(hours * hour) }
 
-    private func entry(_ name: String, steps: Int, finished: Double? = nil, synced: Double?) -> RaceEntry {
+    private func entry(_ name: String, steps: Int, finished: Double? = nil, synced: Double?,
+                       left: Double? = nil, hidden: Bool = false, account: String? = nil,
+                       created: Double? = nil) -> RaceEntry {
         RaceEntry(id: CKRecord.ID(recordName: name), raceRecordName: race.recordName, displayName: name,
                   emoji: "🐕", steps: steps, finishedAt: finished.map(at), syncedAt: synced.map(at),
-                  account: "_\(name)")
+                  account: account ?? "_\(name)", leftAt: left.map(at), createdAt: created.map(at),
+                  isHidden: hidden)
     }
 
     private func standings(_ entries: [RaceEntry], now: Double, me: String? = nil) -> RaceStandings {
@@ -161,5 +164,72 @@ struct RaceStandingsTests {
     @Test func aloneAndFinishedBeforeHalfwayIsNotAnEnd() {
         let result = standings([entry("a", steps: 20_000, finished: 20, synced: 20)], now: 21)
         #expect(result.phase == .running)
+    }
+
+    // MARK: Left and hidden racers (A1, A2)
+
+    @Test func leftRacerRanksByWhatItHad() {
+        let result = standings([entry("a", steps: 9_000, synced: 10, left: 10),
+                                entry("b", steps: 5_000, synced: 40)], now: 41, me: "a")
+        #expect(result.places.map(\.entry.id.recordName) == ["a", "b"])
+        #expect(result.places.map(\.hasLeft) == [true, false])
+        #expect(result.myPlace == 1)
+        // A finish it had before leaving still wins.
+        let finished = standings([entry("a", steps: 20_000, finished: 8, synced: 9, left: 9),
+                                  entry("b", steps: 21_000, finished: 30, synced: 30)], now: 31)
+        #expect(finished.winners.map(\.id.recordName) == ["a"])
+    }
+
+    /// A left racer never syncs again, so nobody waits for it.
+    @Test func leftRacerIsNotWaitedFor() {
+        let result = standings([entry("a", steps: 9_000, synced: 10, left: 10),
+                                entry("b", steps: 15_000, synced: 72)], now: 72.5)
+        #expect(result.phase == .ended && result.isFinal && result.racersToSync == 0)
+        #expect(result.winners.map(\.id.recordName) == ["b"])
+    }
+
+    /// Everyone still racing has finished: a left racer who never finished
+    /// does not keep the race open.
+    @Test func everyoneFinishedIgnoresLeftRacers() {
+        let result = standings([entry("a", steps: 3_000, synced: 5, left: 5),
+                                entry("b", steps: 20_000, finished: 20, synced: 20)], now: 21)
+        #expect(result.phase == .ended && result.endMoment == at(20) && result.isFinal)
+    }
+
+    /// Left and hidden racers count against "nobody joined".
+    @Test func leftAndHiddenRacersCountAtHalfway() {
+        let withLeft = standings([entry("a", steps: 9_000, synced: 30),
+                                  entry("b", steps: 100, synced: 2, left: 2)], now: 36)
+        #expect(!withLeft.nobodyJoined && withLeft.phase == .running)
+        let withHidden = standings([entry("a", steps: 9_000, synced: 30),
+                                    entry("b", steps: 100, synced: 30, hidden: true)], now: 36)
+        #expect(!withHidden.nobodyJoined)
+        #expect(withHidden.places.map(\.isHidden) == [false, true])
+    }
+
+    @Test func hiddenRacerStillRanks() {
+        let result = standings([entry("a", steps: 9_000, synced: 30, hidden: true),
+                                entry("b", steps: 5_000, synced: 30)], now: 31, me: "b")
+        #expect(result.myPlace == 2 && result.myGap == 4_000)
+        #expect(result.places.first?.isHidden == true)
+    }
+
+    // MARK: Roster (A4)
+
+    @Test func rosterKeepsOneEntryPerAccountNewestSync() {
+        let racers = RaceRoster.racers([
+            entry("a-old", steps: 1_000, synced: 5, account: "_a", created: 0),
+            entry("b", steps: 2_000, synced: 6, created: 1),
+            entry("a-new", steps: 3_000, synced: 9, account: "_a", created: 2)
+        ])
+        #expect(racers.map(\.id.recordName) == ["a-new", "b"], "a's slot is from its first entry")
+    }
+
+    @Test func rosterTakesTheFirstEightByCreation() {
+        let nine = (0..<9).reversed().map { entry("r\($0)", steps: 0, synced: 0, created: Double($0)) }
+        let racers = RaceRoster.racers(nine)
+        #expect(racers.count == RaceRules.maxRacers)
+        #expect(racers.map(\.id.recordName) == (0..<8).map { "r\($0)" })
+        #expect(RaceRoster.racers(Array(nine.prefix(8))).count == 8)
     }
 }
