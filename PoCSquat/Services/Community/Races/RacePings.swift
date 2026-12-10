@@ -49,11 +49,22 @@ enum RaceNotifications {
     }
 }
 
+// MARK: - Shared wording
+
+/// Race words that pings and screens must say the same way. Named apart
+/// from the screens' own wording type so both can live side by side.
+enum RaceWordingShared {
+    /// A racer Community hides: never named, never labelled, no emoji.
+    static let hiddenRacer = "Hidden racer"
+}
+
 // MARK: - Standings memory
 
 /// The standings a phone last saw for one race: place per racer, who had
 /// finished, the phase and how settled the result was. Stored after every
-/// sync (`RaceSyncMemory`), on this phone only.
+/// sync (`RaceSyncMemory`), on this phone only. Every field decodes with a
+/// default: the memory is decoded as a whole with `try?`, so one field an
+/// older build did not write would otherwise wipe every race's standings.
 struct RaceSnapshot: Codable, Equatable {
     enum Phase: String, Codable {
         case upcoming, running, ended
@@ -80,6 +91,8 @@ struct RaceSnapshot: Codable, Equatable {
     var winnerConfirmed: Bool
     var isFinal: Bool
     var nobodyJoined: Bool
+    /// Keys of the racers who had left the race (their totals are frozen).
+    var left: Set<String>
 
     var myPlace: Int? { myKey.flatMap { places[$0] } }
     var iFinished: Bool { myKey.map(finished.contains) ?? false }
@@ -90,7 +103,8 @@ struct RaceSnapshot: Codable, Equatable {
     }
 
     init(phase: Phase, places: [String: Int], finished: Set<String>, firstFinishers: [String], myKey: String?,
-         winnerConfirmed: Bool = false, isFinal: Bool = false, nobodyJoined: Bool = false) {
+         winnerConfirmed: Bool = false, isFinal: Bool = false, nobodyJoined: Bool = false,
+         left: Set<String> = []) {
         self.phase = phase
         self.places = places
         self.finished = finished
@@ -99,15 +113,35 @@ struct RaceSnapshot: Codable, Equatable {
         self.winnerConfirmed = winnerConfirmed
         self.isFinal = isFinal
         self.nobodyJoined = nobodyJoined
+        self.left = left
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case phase, places, finished, firstFinishers, myKey, winnerConfirmed, isFinal, nobodyJoined, left
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(phase: try c.decodeIfPresent(Phase.self, forKey: .phase) ?? .running,
+                  places: try c.decodeIfPresent([String: Int].self, forKey: .places) ?? [:],
+                  finished: try c.decodeIfPresent(Set<String>.self, forKey: .finished) ?? [],
+                  firstFinishers: try c.decodeIfPresent([String].self, forKey: .firstFinishers) ?? [],
+                  myKey: try c.decodeIfPresent(String.self, forKey: .myKey),
+                  winnerConfirmed: try c.decodeIfPresent(Bool.self, forKey: .winnerConfirmed) ?? false,
+                  isFinal: try c.decodeIfPresent(Bool.self, forKey: .isFinal) ?? false,
+                  nobodyJoined: try c.decodeIfPresent(Bool.self, forKey: .nobodyJoined) ?? false,
+                  left: try c.decodeIfPresent(Set<String>.self, forKey: .left) ?? [])
     }
 
     init(_ standings: RaceStandings) {
         var places: [String: Int] = [:]
         var finished: Set<String> = []
+        var left: Set<String> = []
         for line in standings.places {
             let key = Self.key(of: line.entry)
             places[key] = line.place
             if line.entry.hasFinished { finished.insert(key) }
+            if line.entry.hasLeft { left.insert(key) }
         }
         // Finished racers rank first, so the first finishers are first place,
         // when first place has finished.
@@ -115,7 +149,7 @@ struct RaceSnapshot: Codable, Equatable {
         self.init(phase: Phase(standings.phase), places: places, finished: finished, firstFinishers: firsts,
                   myKey: standings.mine.map { Self.key(of: $0.entry) },
                   winnerConfirmed: standings.winnerConfirmed, isFinal: standings.isFinal,
-                  nobodyJoined: standings.nobodyJoined)
+                  nobodyJoined: standings.nobodyJoined, left: left)
     }
 }
 
@@ -162,7 +196,8 @@ enum RacePingDecision {
     ///   while the race runs and I have not finished. Several are one ping.
     ///   At most one per `RaceNotifications.passedInterval` since
     ///   `lastPassedPing`. My own moves (I pass someone, or a racer new to
-    ///   the standings appears ahead) never ping.
+    ///   the standings appears ahead) never ping, and neither does a racer
+    ///   who has left (left between syncs, or I dropped below a frozen total).
     /// - Someone finished: the first finisher only, and not when it is me.
     /// - You finished: when my own crossing first shows; provisional unless
     ///   the result is settled (a confirmed winner for first place).
@@ -189,7 +224,8 @@ enum RacePingDecision {
            let myPrevious = previous.places[me] {
             let passers = current.places
                 .filter { key, place in
-                    key != me && place < myPlace && (previous.places[key].map { $0 > myPrevious } ?? false)
+                    key != me && !current.left.contains(key) && !previous.left.contains(key)
+                        && place < myPlace && (previous.places[key].map { $0 > myPrevious } ?? false)
                 }
                 .sorted { $0.value != $1.value ? $0.value < $1.value : $0.key < $1.key }
                 .map(\.key)
@@ -213,10 +249,17 @@ enum RacePingCopy {
         let body: String
     }
 
-    static func ordinal(_ place: Int) -> String {
+    /// "2nd" inside English sentences whatever the phone's region: the app
+    /// has no other language, so the phone's locale would mix "2." into them.
+    static func ordinalFormatter() -> NumberFormatter {
         let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US")
         formatter.numberStyle = .ordinal
-        return formatter.string(from: NSNumber(value: place)) ?? "\(place)"
+        return formatter
+    }
+
+    static func ordinal(_ place: Int) -> String {
+        ordinalFormatter().string(from: NSNumber(value: place)) ?? "\(place)"
     }
 
     private static func heading(_ info: RaceSyncInfo) -> String { "\(info.emoji) \(info.title)" }
@@ -236,7 +279,7 @@ enum RacePingCopy {
     }
 
     /// `names`: how each racer reads on this phone (private label, else
-    /// generated name, "A racer" when hidden).
+    /// generated name, `RaceWordingShared.hiddenRacer` when hidden).
     static func message(for ping: RacePing, info: RaceSyncInfo, names: [String: String]) -> Message {
         switch ping {
         case .passed(let keys):
@@ -246,7 +289,7 @@ enum RacePingCopy {
             return Message(title: heading(info),
                            body: "\(keys.count) racers have passed you. Open Wockett to see the gap.")
         case .someoneFinished(let key):
-            let name = names[key] ?? "A racer"
+            let name = names[key] ?? RaceWordingShared.hiddenRacer
             return Message(title: heading(info),
                            body: "\(name) has reached the finish. The race goes on for the other places.")
         case .youFinished(let place, let provisional):

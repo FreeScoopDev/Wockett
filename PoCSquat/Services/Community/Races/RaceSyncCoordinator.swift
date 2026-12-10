@@ -12,6 +12,11 @@ import UserNotifications
 enum RaceSyncResult {
     /// Uploaded my entry and read the field (a running or ended race).
     case synced(RaceSyncView)
+    /// My steps could not be read (Health is closed while the phone is
+    /// locked): nothing uploaded, but the field was read and pings decided
+    /// from my entry as last uploaded. Screens show `view` and may say my
+    /// own total is not current.
+    case stepsUnreadable(RaceSyncView)
     /// Not started: nothing uploaded; the start ping is (re)scheduled.
     case upcoming(RaceSyncView)
     /// A race this phone has not joined (or has left): read, nothing written.
@@ -152,7 +157,7 @@ final class RaceSyncCoordinator {
             if Task.isCancelled { break }
             report.attempted.append(name)
             switch await syncRace(named: name, now: now) {
-            case .failed: report.failed += 1
+            case .failed, .stepsUnreadable: report.failed += 1
             case .busy:   break
             default:      report.synced += 1
             }
@@ -202,18 +207,33 @@ final class RaceSyncCoordinator {
                 return .upcoming(view(race, entries, now: now))
             }
 
-            let tally = try await RaceProgress.myTally(race: race, source: steps, now: now)
-            guard try await service.updateMyEntry(in: race, steps: tally.steps, finishedAt: tally.finishedAt,
-                                                  syncedAt: now, now: now) != nil else {
-                // Left on another phone, or the entry was deleted: the service
-                // has already forgotten the join.
-                finish(name, done: false)
-                return .notRacing
+            // Health is unreadable while the phone is locked, which is when
+            // most background wakes come: skip the upload, but still read the
+            // field and decide pings from my entry as last uploaded.
+            var tally: RaceTally?
+            do {
+                tally = try await RaceProgress.myTally(race: race, source: steps, now: now)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                tally = nil
+            }
+            // A pass past its time limit must not upload or ping later.
+            try Task.checkCancellation()
+            if let tally {
+                guard try await service.updateMyEntry(in: race, steps: tally.steps, finishedAt: tally.finishedAt,
+                                                      syncedAt: now, now: now) != nil else {
+                    // Left on another phone, or the entry was deleted: the
+                    // service has already forgotten the join.
+                    finish(name, done: false)
+                    return .notRacing
+                }
             }
             let entries = try await service.fetchEntries(for: race, now: now)
             let result = view(race, entries, now: now)
+            try Task.checkCancellation()
             await record(result, info: info, now: now)
-            return .synced(result)
+            return tally == nil ? .stepsUnreadable(result) : .synced(result)
         } catch {
             // Offline, or CloudKit or Health failed: keep what was seen last.
             if joined, let info = memory.record(name)?.info {
@@ -259,10 +279,12 @@ final class RaceSyncCoordinator {
         }
     }
 
-    /// Private label, else the generated name; a hidden racer is unnamed.
+    /// A hidden racer is never named, not even by a private label; else the
+    /// private label, else the generated name.
     private func displayName(_ entry: RaceEntry) -> String {
+        if entry.isHidden { return RaceWordingShared.hiddenRacer }
         if let account = entry.account, let label = labelFor(account), !label.isEmpty { return label }
-        return entry.isHidden ? "A racer" : entry.displayName
+        return entry.displayName
     }
 
     // MARK: Scheduled pings

@@ -12,3 +12,9 @@
   way. Each wake does at most 3 races inside its own time limit, after the
   work that was already there, so steps, the widget and the other nudges
   are never held up. The screens that show races arrive separately.
+  When Health can't be read (the phone is locked, which is when most
+  wakes come), the phone skips its own upload but still reads the field
+  and decides pings from its last upload, so a pass isn't missed. A
+  hidden racer is never named in a ping, not even by a private label, and
+  a racer who has left never "passes" you. A wake that runs out of time
+  stops before uploading or pinging, so nothing arrives late from it.

@@ -24,6 +24,7 @@ struct RaceSyncCoordinatorTests {
         var joined: Set<String> = []
         var failure: Error?
         var fetchRaceCalls: [String] = []
+        var fetchEntriesCalls = 0
         var uploads: [(race: String, steps: Int, finishedAt: Date?, syncedAt: Date)] = []
 
         func createRace(_ draft: RaceDraft, racerEmoji: String, calendar: Calendar, now: Date)
@@ -34,6 +35,7 @@ struct RaceSyncCoordinatorTests {
             return races[recordName]
         }
         func fetchEntries(for race: Race, now: Date) async throws -> [RaceEntry] {
+            fetchEntriesCalls += 1
             if let failure { throw failure }
             return entries[race.recordName] ?? []
         }
@@ -59,7 +61,15 @@ struct RaceSyncCoordinatorTests {
     private final class FakeSteps: RaceStepSource {
         var buckets: [StepBucket] = []
         var failure: Error?
+        /// When set, a read opens `reached` and waits for `hold` (a stuck
+        /// Health query), then answers.
+        var hold: TestGate?
+        var reached: TestGate?
         func stepBuckets(from start: Date, to end: Date) async throws -> [StepBucket] {
+            if let hold {
+                await reached?.open()
+                await hold.wait()
+            }
             if let failure { throw failure }
             return buckets
         }
@@ -100,10 +110,10 @@ struct RaceSyncCoordinatorTests {
     }
 
     private func other(_ account: String, in race: Race, steps: Int, finishedAt: Date? = nil,
-                       syncedAt: Date? = nil, hidden: Bool = false) -> RaceEntry {
+                       syncedAt: Date? = nil, hidden: Bool = false, leftAt: Date? = nil) -> RaceEntry {
         RaceEntry(id: CKRecord.ID(recordName: "entry-\(account)-\(race.recordName)"), raceRecordName: race.recordName,
                   displayName: "Gen\(account)", emoji: "🐕", steps: steps, finishedAt: finishedAt,
-                  syncedAt: syncedAt ?? now, account: account, isHidden: hidden)
+                  syncedAt: syncedAt ?? now, account: account, leftAt: leftAt, isHidden: hidden)
     }
 
     /// A running race (started 12 h ago, 3 days long), joined, with others.
@@ -170,13 +180,29 @@ struct RaceSyncCoordinatorTests {
         #expect(added(h, .passed).count == 1)
     }
 
-    @Test func aStepReadFailureUploadsNothing() async throws {
+    /// Health is unreadable while the phone is locked, which is when most
+    /// background wakes come: nothing is uploaded, but the field is still
+    /// read and a pass is decided from my entry as last uploaded.
+    @Test func aStepReadFailureStillReadsTheFieldAndPings() async throws {
         let h = harness()
-        _ = try joinedRunningRace(h)
+        let race = try joinedRunningRace(h, others: [other("_sam", in: try makeRace("raceA", startIn: -12 * hour),
+                                                           steps: 1_000)])
+        mySteps(h, race, 5_000)
+        await h.coordinator.syncAll(trigger: .refreshTask)
+        #expect(h.service.uploads.count == 1)
+        let fetchesBefore = h.service.fetchEntriesCalls
+
+        h.service.entries["raceA", default: []].removeAll { $0.account == "_sam" }
+        h.service.entries["raceA", default: []].append(other("_sam", in: race, steps: 9_000))
         h.steps.failure = Offline()
-        let result = await h.coordinator.syncRace(named: "raceA")
-        guard case .failed = result else { Issue.record("expected .failed, got \(result)"); return }
-        #expect(h.service.uploads.isEmpty)
+        let result = await h.coordinator.syncRace(named: "raceA", now: now.addingTimeInterval(hour))
+        guard case .stepsUnreadable(let view) = result else {
+            Issue.record("expected .stepsUnreadable, got \(result)"); return
+        }
+        #expect(h.service.uploads.count == 1, "nothing uploaded")
+        #expect(h.service.fetchEntriesCalls == fetchesBefore + 1, "the field was read")
+        #expect(view.standings.mine?.entry.steps == 5_000, "my row as last uploaded")
+        #expect(added(h, .passed).count == 1)
     }
 
     // MARK: Which races, how many
@@ -251,7 +277,7 @@ struct RaceSyncCoordinatorTests {
     }
 
     @Test func aHiddenRacerIsNotNamed() async throws {
-        let h = harness()
+        let h = harness(labels: ["_sam": "Sam"])
         let race = try joinedRunningRace(h, others: [other("_sam", in: try makeRace("raceA", startIn: -12 * hour),
                                                            steps: 1_000, hidden: true)])
         mySteps(h, race, 5_000)
@@ -259,8 +285,24 @@ struct RaceSyncCoordinatorTests {
         h.service.entries["raceA"] = [other("_sam", in: race, steps: 9_000, hidden: true)]
         await h.coordinator.syncAll(trigger: .refreshTask, now: now.addingTimeInterval(hour))
         let ping = try #require(added(h, .passed).first)
-        #expect(ping.content.body.hasPrefix("A racer has passed you"))
+        #expect(ping.content.body.hasPrefix(RaceWordingShared.hiddenRacer + " has passed you"))
+        #expect(!ping.content.body.contains("Sam"), "not even by a private label")
         #expect(!ping.content.body.contains("Gen_sam"))
+    }
+
+    @Test func aRacerWhoLeftBetweenSyncsNeverPasses() async throws {
+        let h = harness()
+        let race = try joinedRunningRace(h, others: [other("_sam", in: try makeRace("raceA", startIn: -12 * hour),
+                                                           steps: 1_000)])
+        mySteps(h, race, 5_000)
+        await h.coordinator.syncAll(trigger: .refreshTask)
+        // Sam's last upload came with leaving: ahead of me, but gone.
+        h.service.entries["raceA", default: []].removeAll { $0.account == "_sam" }
+        h.service.entries["raceA", default: []].append(other("_sam", in: race, steps: 9_000,
+                                                            leftAt: now.addingTimeInterval(-hour)))
+        await h.coordinator.syncAll(trigger: .refreshTask, now: now.addingTimeInterval(hour))
+        #expect(h.coordinator.memory.record("raceA")?.snapshot?.left == ["_sam"])
+        #expect(added(h, .passed).isEmpty)
     }
 
     @Test func aFinalResultPingsOnceAndTheRaceIsLetGo() async throws {
@@ -450,25 +492,43 @@ struct RaceSyncCoordinatorTests {
     @Test func aBackgroundSyncThatTimesOutStillReturns() async throws {
         let h = harness()
         _ = try joinedRunningRace(h)
-        let gate = TestGate()
-        let stuck = StuckSteps(gate: gate)
-        let coordinator = RaceSyncCoordinator(service: h.service, steps: stuck,
-                                              notifications: NotificationService(center: h.center,
-                                                                                 defaults: h.defaults),
-                                              defaults: h.defaults, clock: { self.now })
-        let report = await coordinator.backgroundSync(trigger: .refreshTask, timeLimit: 0.05)
+        let hold = TestGate()
+        h.steps.hold = hold
+        let report = await h.coordinator.backgroundSync(trigger: .refreshTask, timeLimit: 0.05)
         #expect(report.timedOut)
         #expect(h.service.uploads.isEmpty)
-        gate.open()
+        hold.open()
     }
 
-    private final class StuckSteps: RaceStepSource {
-        let gate: TestGate
-        init(gate: TestGate) { self.gate = gate }
-        func stepBuckets(from start: Date, to end: Date) async throws -> [StepBucket] {
-            await gate.wait()
-            return []
-        }
+    /// The time limit cancels the pass, but a Health query or CloudKit call
+    /// already running answers later: the pass must then neither upload
+    /// nor ping. Driven by cancelling the task directly, so the test can
+    /// wait for the late work to end.
+    @Test func aTimedOutPassNeitherUploadsNorPingsLater() async throws {
+        let h = harness()
+        let race = try joinedRunningRace(h, others: [other("_sam", in: try makeRace("raceA", startIn: -12 * hour),
+                                                           steps: 1_000)])
+        mySteps(h, race, 5_000)
+        await h.coordinator.syncAll(trigger: .refreshTask)
+        let seen = try #require(h.coordinator.memory.record("raceA")?.snapshot)
+        h.service.entries["raceA", default: []].removeAll { $0.account == "_sam" }
+        h.service.entries["raceA", default: []].append(other("_sam", in: race, steps: 9_000))
+
+        let hold = TestGate()
+        let reached = TestGate()
+        h.steps.hold = hold
+        h.steps.reached = reached
+        let coordinator = h.coordinator
+        let later = now.addingTimeInterval(hour)
+        let pass = Task { await coordinator.syncRace(named: "raceA", now: later) }
+        await reached.wait()
+        pass.cancel()
+        hold.open()
+        let result = await pass.value
+        guard case .failed = result else { Issue.record("expected .failed, got \(result)"); return }
+        #expect(h.service.uploads.count == 1, "no upload after the limit")
+        #expect(added(h, .passed).isEmpty, "no ping after the limit")
+        #expect(h.coordinator.memory.record("raceA")?.snapshot == seen)
     }
 }
 

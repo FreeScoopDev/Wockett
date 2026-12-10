@@ -12,9 +12,9 @@ struct RacePingDecisionTests {
     /// Places by key; "me" is this phone's racer.
     private func snap(_ places: [String: Int], finished: Set<String> = [], firsts: [String] = [],
                       phase: RaceSnapshot.Phase = .running, confirmed: Bool = false, final: Bool = false,
-                      me: String? = "me") -> RaceSnapshot {
+                      me: String? = "me", left: Set<String> = []) -> RaceSnapshot {
         RaceSnapshot(phase: phase, places: places, finished: finished, firstFinishers: firsts, myKey: me,
-                     winnerConfirmed: confirmed, isFinal: final)
+                     winnerConfirmed: confirmed, isFinal: final, left: left)
     }
 
     private func decide(_ previous: RaceSnapshot?, _ current: RaceSnapshot,
@@ -53,6 +53,18 @@ struct RacePingDecisionTests {
         #expect(decide(snap(["me": 1, "sam": 1]), snap(["sam": 1, "me": 2])).isEmpty)
         // Someone ahead stays ahead while I drop: nobody passed me.
         #expect(decide(snap(["sam": 1, "me": 2, "ali": 3]), snap(["sam": 1, "me": 2, "ali": 3])).isEmpty)
+    }
+
+    @Test func aRacerWhoLeftBetweenMySyncsNeverPasses() {
+        let pings = decide(snap(["me": 1, "sam": 2]), snap(["sam": 1, "me": 2], left: ["sam"]))
+        #expect(pings.isEmpty)
+    }
+
+    @Test func droppingBelowALeftRacersFrozenTotalNeverPings() {
+        // Sam left behind me; my total dropped (Health removed samples) below Sam's frozen one.
+        let pings = decide(snap(["me": 1, "sam": 2, "ali": 3], left: ["sam"]),
+                           snap(["sam": 1, "me": 2, "ali": 3], left: ["sam"]))
+        #expect(pings.isEmpty)
     }
 
     @Test func passesOnlyWhileTheRaceRunsAndIHaveNotFinished() {
@@ -140,6 +152,30 @@ struct RacePingDecisionTests {
         #expect(all[2].body.hasPrefix("Sam has reached the finish"))
         #expect(all[5].body.hasPrefix("3rd place so far"))
         #expect(all[7].body == "You finished 2nd of 4.")
+    }
+
+    @Test func ordinalsAreEnglishWhateverThePhonesRegion() {
+        #expect(RacePingCopy.ordinalFormatter().locale.identifier == "en_US")
+        #expect(RacePingCopy.ordinal(2) == "2nd")
+    }
+
+    // MARK: Memory
+
+    /// A blob a build before `left` existed wrote: it must still decode, or
+    /// `RaceSyncMemory` (decoded whole with `try?`) would lose every race.
+    @Test func anOldFormatStoredBlobStillDecodes() throws {
+        let name = "RacePingDecisionTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let old = """
+        {"raceA":{"info":{"title":"Office race","emoji":"🏁","targetSteps":20000,"startDate":0,"endDate":259200},\
+        "snapshot":{"phase":"running","places":{"me":1,"sam":2},"finished":[],"firstFinishers":[],"myKey":"me",\
+        "winnerConfirmed":false,"isFinal":false,"nobodyJoined":false}}}
+        """
+        defaults.set(Data(old.utf8), forKey: RaceSyncMemory.recordsKey)
+        let snapshot = try #require(RaceSyncMemory(defaults: defaults).record("raceA")?.snapshot)
+        #expect(snapshot.places == ["me": 1, "sam": 2])
+        #expect(snapshot.left.isEmpty)
     }
 
     @Test func endingSoonIsThreeHoursAheadOrOneForADayRace() {
