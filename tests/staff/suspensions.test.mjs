@@ -12,7 +12,7 @@ import { plain, ckFields, connect } from '../../docs/staff/ck.js';
 const NOW = 1_800_000_000_000;
 
 /** A store that records calls in order. `items` answers authorName queries by record type. */
-function fakeStore({ items = {}, failCreateNamed = 0, failDeletes = 0, existing = null, failDeleteOf = null, failReplace = false } = {}) {
+function fakeStore({ items = {}, failCreateNamed = 0, failDeletes = 0, existing = null, failDeleteOf = null, failReplace = false, failRaces = null } = {}) {
   const calls = [];
   let deletesToFail = failDeletes;
   let namedToFail = failCreateNamed;
@@ -37,6 +37,11 @@ function fakeStore({ items = {}, failCreateNamed = 0, failDeletes = 0, existing 
       if (deletesToFail > 0) { deletesToFail -= 1; throw { ckErrorCode: 'ACCESS_DENIED' }; }
     },
     async query(recordType, opts) { calls.push(['query', recordType, opts.equals]); return { records: items[recordType] ?? [], more: false }; },
+    async queryByCreator(recordType, account, opts) {
+      calls.push(['queryByCreator', recordType, account, opts]);
+      if (failRaces && recordType === 'Race') throw failRaces;
+      return { records: (items[recordType] ?? []).filter((r) => r.creator === account), more: false };
+    },
   };
 }
 
@@ -220,4 +225,65 @@ test('the Suspensions list dates a re-suspended account by its latest suspension
     NOW,
   );
   assert.deepEqual(rows.map((r) => [r.account, r.created]), [['_a', 100], ['_b', 50]]);
+});
+
+// MARK: Races (feat/races-staff-dashboard)
+
+const missingRace = { serverErrorCode: 'BAD_REQUEST', reason: 'Did not find record type: Race' };
+
+test('"also remove" takes their races too, found by creator, unsorted, under their name only', async () => {
+  const race = (name, creator, authorName) => ({ recordType: 'Race', recordName: name, created: 1, creator, fields: { authorName } });
+  const store = fakeStore({ items: { Race: [race('race1', '_bad', 'LoudCrow12'), race('race2', '_bad', 'OldName'), race('race3', '_x', 'LoudCrow12')] } });
+  const out = await suspendAccount(store, { account: '_bad', authorName: 'LoudCrow12', length: '7d', reason: 'spam', now: NOW, removeItems: true });
+  assert.equal(out.removed, 1);
+  assert.equal(out.failed, 0);
+  const byCreator = store.calls.filter((c) => c[0] === 'queryByCreator');
+  assert.deepEqual(byCreator.map((c) => [c[1], c[2], c[3].sorted]), [['Race', '_bad', false]]);
+  const deleted = store.calls.filter((c) => c[0] === 'delete').flatMap((c) => c[1]);
+  assert.ok(deleted.includes('race1'));
+  assert.ok(!deleted.includes('race2') && !deleted.includes('race3'));
+  // The race's entries go with it, as a challenge's do.
+  assert.ok(store.calls.some((c) => c[0] === 'query' && c[1] === 'RaceEntry' && c[2][0] === 'raceRecordName' && c[2][1] === 'race1'));
+});
+
+test('a race lookup failing for any reason never fails the batch, and Their items still lists the rest', async () => {
+  const post = { recordType: 'WocketAchievement', recordName: 'p1', created: 1, creator: '_bad', fields: {} };
+  const odd = { serverErrorCode: 'BAD_REQUEST', reason: 'Type is not marked indexable' };
+  const store = fakeStore({ items: { WocketAchievement: [post] }, failRaces: odd });
+  const out = await suspendAccount(store, { account: '_bad', authorName: 'LoudCrow12', length: '7d', reason: 'spam', now: NOW, removeItems: true });
+  assert.equal(out.removed, 1);
+  assert.equal(out.failed, 0);
+  assert.equal(out.firstError, null);
+  assert.deepEqual(out.racesError, odd, 'said on its own');
+  const found = await itemsOf(fakeStore({ items: { WocketAchievement: [post] }, failRaces: odd }), { account: '_bad', authorName: 'LoudCrow12' });
+  assert.deepEqual(found.post.map((r) => r.recordName), ['p1']);
+  assert.deepEqual(found.race, []);
+  assert.deepEqual(found.errors, { race: odd });
+});
+
+test('before Race is in the schema, suspending and Their items work as before', async () => {
+  const post = { recordType: 'WocketAchievement', recordName: 'p1', created: 1, creator: '_bad', fields: {} };
+  const store = fakeStore({ items: { WocketAchievement: [post] }, failRaces: missingRace });
+  const out = await suspendAccount(store, { account: '_bad', authorName: 'LoudCrow12', length: '7d', reason: 'spam', now: NOW, removeItems: true });
+  assert.equal(out.removed, 1);
+  assert.equal(out.failed, 0, 'a missing record type is no races, not a failure');
+  assert.equal(out.firstError, null);
+  const found = await itemsOf(fakeStore({ items: { WocketAchievement: [post] }, failRaces: missingRace }), { account: '_bad', authorName: 'LoudCrow12' });
+  assert.deepEqual(found.post.map((r) => r.recordName), ['p1']);
+  assert.deepEqual(found.race, []);
+});
+
+test('a missing Race type is no races at all, with nothing to say', async () => {
+  const out = await suspendAccount(fakeStore({ failRaces: missingRace }), { account: '_bad', authorName: 'LoudCrow12', length: '7d', reason: 'spam', now: NOW, removeItems: true });
+  assert.equal(out.racesError, null);
+  const found = await itemsOf(fakeStore({ failRaces: missingRace }), { account: '_bad', authorName: 'LoudCrow12' });
+  assert.deepEqual(found.errors, {});
+});
+
+test('another type failing in Their items shows for that type only', async () => {
+  const store = fakeStore({ items: { Race: [{ recordType: 'Race', recordName: 'race1', creator: '_bad', fields: { authorName: 'LoudCrow12' } }] } });
+  store.query = async (recordType) => { if (recordType === 'SharedRoute') throw { ckErrorCode: 'THROTTLED' }; return { records: [], more: false }; };
+  const found = await itemsOf(store, { account: '_bad', authorName: 'LoudCrow12' });
+  assert.deepEqual(found.errors, { route: { ckErrorCode: 'THROTTLED' } });
+  assert.deepEqual(found.race.map((r) => r.recordName), ['race1']);
 });

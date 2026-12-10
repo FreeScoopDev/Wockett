@@ -2,7 +2,7 @@
 // from Apple's CDN by index.html). Everything else works on plain records, so
 // the rules in logic.js are tested without a network.
 //
-import { isGone, isValidRecordName, isClaimToken, contributionStatusName, REQUEST_REASONS } from './logic.js';
+import { isGone, isValidRecordName, isClaimToken, contributionStatusName, REQUEST_REASONS, OWNER_REQUEST_TYPES } from './logic.js';
 
 // Every call is made as the signed-in iCloud user. CloudKit's roles decide
 // what that user may read, write and delete; this file grants nothing.
@@ -12,7 +12,7 @@ import { isGone, isValidRecordName, isClaimToken, contributionStatusName, REQUES
  * the creator is the author (public anyway, and what Suspend acts on).
  * Never a report: who reported something stays out of the page.
  */
-export const CREATOR_TYPES = new Set(['SharedRoute', 'WocketAchievement', 'Challenge', 'ChallengeEntry', 'CommunityName']);
+export const CREATOR_TYPES = new Set(['SharedRoute', 'WocketAchievement', 'Challenge', 'ChallengeEntry', 'Race', 'RaceEntry', 'CommunityName']);
 
 /**
  * Fields the page never holds. A nomination's or suggestion's `claimToken` is
@@ -105,7 +105,7 @@ export function hasMorePages(response) {
  * filters. `sinceMs` keeps records created at or after it, `beforeMs` records
  * created before it, `createdBy` records the account `createdBy` created.
  */
-export function buildQuery(recordType, { equals, sinceMs, beforeMs, createdBy } = {}) {
+export function buildQuery(recordType, { equals, sinceMs, beforeMs, createdBy, sorted = true } = {}) {
   const filterBy = [];
   if (createdBy !== undefined) {
     // Needs `___createdBy` QUERYABLE on the type (TrailFactReport has it).
@@ -123,6 +123,9 @@ export function buildQuery(recordType, { equals, sinceMs, beforeMs, createdBy } 
     filterBy.push({ systemFieldName: 'createdTimestamp', comparator: 'LESS_THAN',
                     fieldValue: { value: beforeMs, type: 'TIMESTAMP' } });
   }
+  // Unsorted for a type whose ___createTime isn't SORTABLE (Race: the app
+  // never lists races, so its schema has no sort index).
+  if (!sorted) return { recordType, filterBy };
   return { recordType, filterBy, sortBy: [{ systemFieldName: 'createdTimestamp', ascending: false }] };
 }
 
@@ -192,12 +195,13 @@ export function fewPerNominator(records, limit = TOKENS_PER_NOMINATOR) {
  * a reinstall, leaves two records, and any client can create more. The
  * oldest is kept so that a person who already reported an item cannot reopen
  * it after a dismissal by reporting again, as they never could before. An
- * owner's request to delete a challenge keeps the oldest two per person per
- * challenge per UTC day: the app allows one per *local* day, and a local day
+ * owner's request to delete a challenge or a race keeps the oldest two per
+ * person per item per UTC day: the app allows one per *local* day, and a local day
  * overlaps at most two UTC days (in the Americas an evening request and the
  * next morning's share one), so two let a request after a dismissal through
  * while capping reopens at two a day (critic runs 1 and 2). The request rule
- * applies only to challenges: an "ownerRequest" on anything else counts as a
+ * applies only to challenges and races (`OWNER_REQUEST_TYPES`), the two the
+ * app sends it for: an "ownerRequest" on anything else counts as a
  * report, so the reason can't be used to get around the rule above.
  * Records with no creator or no target are all kept. Old computed names and
  * new random ones are treated alike: names are never read. Done here, on the
@@ -209,7 +213,7 @@ export function onePerReporter(records) {
     const target = r.fields?.targetRecordName?.value;
     if (!who || !target) return null;
     const reason = r.fields?.reason?.value;
-    if (typeof reason === 'string' && Object.hasOwn(REQUEST_REASONS, reason) && r.fields?.targetType?.value === 'challenge') {
+    if (typeof reason === 'string' && Object.hasOwn(REQUEST_REASONS, reason) && OWNER_REQUEST_TYPES.includes(r.fields?.targetType?.value)) {
       const day = new Date(r.created?.timestamp ?? 0).toISOString().slice(0, 10);
       return `${who}\n${target}\nrequest@${day}`;
     }
@@ -232,7 +236,7 @@ export function onePerReporter(records) {
   return records.filter((r) => keyOf(r) === null || kept.has(r));
 }
 
-/** Owner requests to delete one challenge counted per person per UTC day. */
+/** Owner requests to delete one challenge or race counted per person per UTC day. */
 export const REQUESTS_PER_UTC_DAY = 2;
 
 /**
@@ -418,12 +422,13 @@ export function connect({ CloudKit, containerIdentifier, apiToken, environment }
     },
 
     /**
-     * Records of `recordType` that `account` created, newest first: the
-     * filter is sent to CloudKit and checked again on what comes back. The
-     * records come back without the account.
+     * Records of `recordType` that `account` created, newest first (in no
+     * set order with `sorted: false`): the filter is sent to CloudKit and
+     * checked again on what comes back. The records come back without the
+     * account.
      */
-    queryByCreator(recordType, account, { max = 5000, pageSize = 200 } = {}) {
-      return pagedQuery(db, buildQuery(recordType, { createdBy: account }), { max, pageSize, onlyCreator: account });
+    queryByCreator(recordType, account, { max = 5000, pageSize = 200, sorted = true } = {}) {
+      return pagedQuery(db, buildQuery(recordType, { createdBy: account, sorted }), { max, pageSize, onlyCreator: account });
     },
 
     fetch: (recordNames) => fetchExisting(db, recordNames),
