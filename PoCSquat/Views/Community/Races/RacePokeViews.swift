@@ -195,6 +195,7 @@ struct RacePokePicker: View {
                 }
             }
             .padding(.horizontal, 16)
+            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
             .wktChoiceBackground(selected: sent == kind)
         }
