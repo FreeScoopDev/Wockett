@@ -87,10 +87,16 @@ rules need an ordinary account to be proved.
 
 - **Reports**: open reports grouped by item, with the item as users see it,
   the reasons and notes. **Remove for everyone** asks for a reason, saves a
-  snapshot to History, then deletes the item (and its votes or challenge
-  entries). **Dismiss** keeps the item; it comes back if reported again.
+  snapshot to History, then deletes the item (and its votes, or its challenge
+  or race entries). **Dismiss** keeps the item; it comes back if reported again.
+  A reported race lists its entries (name, emoji, steps), each with its own
+  **Remove entry**; a racer can also be reported on their own. A creator's
+  request to delete a race others have joined arrives here as "Owner asked
+  to delete it", as a challenge's does.
 - **Browse**: the newest posts, routes, challenges and community names, with
-  an author filter, so something unreported can be removed too.
+  an author filter, so something unreported can be removed too. Races and
+  race entries aren't listed (the app opens a race only by its link, so
+  CloudKit has no index to list them); they are reached from a report.
 - **Suspend author** (on report and Browse cards): hides an account's
   content for everyone and stops it posting, for 7 days, 30 days or for
   good, optionally removing its items too. Other phones apply it on their

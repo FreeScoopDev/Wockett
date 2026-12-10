@@ -6,7 +6,7 @@ import {
   canSuspend, featureUntil, featuredRecordName, featuredFields,
   summaryRecordName, summaryFields, retentionCutoff, expiredReports, knownValue, walkerId, walkerVerdict,
   contributionStatusFields, nominationStatusNames, statusDecidedAt, statusesToWithdraw,
-  SUGGESTION_STATUS_TRAIL_KEY, acceptPlan, declinePlan, suggestionStatusNames,
+  SUGGESTION_STATUS_TRAIL_KEY, acceptPlan, declinePlan, suggestionStatusNames, isUnknownRecordType,
 } from './logic.js';
 
 /**
@@ -57,7 +57,31 @@ export async function dismissItem(store, { target, type, note = '', reportCount 
 }
 
 /** The item types "Also remove their items" clears, in order. */
-export const OWNED_TYPES = ['post', 'route', 'challenge'];
+export const OWNED_TYPES = ['post', 'route', 'challenge', 'race'];
+
+/**
+ * The records of `type` the account itself created under `authorName`.
+ * Most types are found by `authorName` (QUERYABLE) and then kept to the
+ * account's own; a race's `authorName` isn't queryable and its create time
+ * isn't sortable (the app never lists races), so races are found by creator,
+ * unsorted. A type not in this environment's schema yet (races, until their
+ * release deploys it) has none, rather than failing the rest.
+ */
+export async function ownedRecords(store, type, { account, authorName }) {
+  try {
+    if (type === 'race') {
+      if (!account) return [];
+      const { records } = await store.queryByCreator(TYPES.race.recordType, account, { max: 2000, sorted: false });
+      // As for the others: only the ones made under this name.
+      return ownedBy(records, account).filter((r) => r.fields?.authorName === authorName);
+    }
+    const { records } = await store.query(TYPES[type].recordType, { equals: ['authorName', authorName], max: 2000 });
+    return ownedBy(records, account);
+  } catch (error) {
+    if (isUnknownRecordType(error)) return [];
+    throw error;
+  }
+}
 
 /**
  * Puts the Suspension record in place. An existing one is replaced in one
@@ -102,13 +126,13 @@ export async function suspendAccount(store, {
   for (const type of OWNED_TYPES) {
     let records = [];
     try {
-      ({ records } = await store.query(TYPES[type].recordType, { equals: ['authorName', authorName], max: 2000 }));
+      records = await ownedRecords(store, type, { account, authorName });
     } catch (error) {
       result.firstError = result.firstError ?? error;
       result.failed += 1;
       continue;
     }
-    for (const record of ownedBy(records, account)) {
+    for (const record of records) {
       try {
         const { relatedError } = await removeItem(store, { type, record, reason, note: note || 'Removed with a suspension' });
         result.removed += 1;
@@ -128,10 +152,7 @@ export async function suspendAccount(store, {
 /** Their items: what the account itself created under its name, by type. */
 export async function itemsOf(store, { account, authorName }) {
   const out = {};
-  for (const type of OWNED_TYPES) {
-    const { records } = await store.query(TYPES[type].recordType, { equals: ['authorName', authorName], max: 2000 });
-    out[type] = ownedBy(records, account);
-  }
+  for (const type of OWNED_TYPES) out[type] = await ownedRecords(store, type, { account, authorName });
   return out;
 }
 

@@ -12,7 +12,7 @@ import { plain, ckFields, connect } from '../../docs/staff/ck.js';
 const NOW = 1_800_000_000_000;
 
 /** A store that records calls in order. `items` answers authorName queries by record type. */
-function fakeStore({ items = {}, failCreateNamed = 0, failDeletes = 0, existing = null, failDeleteOf = null, failReplace = false } = {}) {
+function fakeStore({ items = {}, failCreateNamed = 0, failDeletes = 0, existing = null, failDeleteOf = null, failReplace = false, failRaces = null } = {}) {
   const calls = [];
   let deletesToFail = failDeletes;
   let namedToFail = failCreateNamed;
@@ -37,6 +37,11 @@ function fakeStore({ items = {}, failCreateNamed = 0, failDeletes = 0, existing 
       if (deletesToFail > 0) { deletesToFail -= 1; throw { ckErrorCode: 'ACCESS_DENIED' }; }
     },
     async query(recordType, opts) { calls.push(['query', recordType, opts.equals]); return { records: items[recordType] ?? [], more: false }; },
+    async queryByCreator(recordType, account, opts) {
+      calls.push(['queryByCreator', recordType, account, opts]);
+      if (failRaces && recordType === 'Race') throw failRaces;
+      return { records: (items[recordType] ?? []).filter((r) => r.creator === account), more: false };
+    },
   };
 }
 
@@ -220,4 +225,43 @@ test('the Suspensions list dates a re-suspended account by its latest suspension
     NOW,
   );
   assert.deepEqual(rows.map((r) => [r.account, r.created]), [['_a', 100], ['_b', 50]]);
+});
+
+// MARK: Races (feat/races-staff-dashboard)
+
+const missingRace = { serverErrorCode: 'BAD_REQUEST', reason: 'Did not find record type: Race' };
+
+test('"also remove" takes their races too, found by creator, unsorted, under their name only', async () => {
+  const race = (name, creator, authorName) => ({ recordType: 'Race', recordName: name, created: 1, creator, fields: { authorName } });
+  const store = fakeStore({ items: { Race: [race('race1', '_bad', 'LoudCrow12'), race('race2', '_bad', 'OldName'), race('race3', '_x', 'LoudCrow12')] } });
+  const out = await suspendAccount(store, { account: '_bad', authorName: 'LoudCrow12', length: '7d', reason: 'spam', now: NOW, removeItems: true });
+  assert.equal(out.removed, 1);
+  assert.equal(out.failed, 0);
+  const byCreator = store.calls.filter((c) => c[0] === 'queryByCreator');
+  assert.deepEqual(byCreator.map((c) => [c[1], c[2], c[3].sorted]), [['Race', '_bad', false]]);
+  const deleted = store.calls.filter((c) => c[0] === 'delete').flatMap((c) => c[1]);
+  assert.ok(deleted.includes('race1'));
+  assert.ok(!deleted.includes('race2') && !deleted.includes('race3'));
+  // The race's entries go with it, as a challenge's do.
+  assert.ok(store.calls.some((c) => c[0] === 'query' && c[1] === 'RaceEntry' && c[2][0] === 'raceRecordName' && c[2][1] === 'race1'));
+});
+
+test('before Race is in the schema, suspending and Their items work as before', async () => {
+  const post = { recordType: 'WocketAchievement', recordName: 'p1', created: 1, creator: '_bad', fields: {} };
+  const store = fakeStore({ items: { WocketAchievement: [post] }, failRaces: missingRace });
+  const out = await suspendAccount(store, { account: '_bad', authorName: 'LoudCrow12', length: '7d', reason: 'spam', now: NOW, removeItems: true });
+  assert.equal(out.removed, 1);
+  assert.equal(out.failed, 0, 'a missing record type is no races, not a failure');
+  assert.equal(out.firstError, null);
+  const found = await itemsOf(fakeStore({ items: { WocketAchievement: [post] }, failRaces: missingRace }), { account: '_bad', authorName: 'LoudCrow12' });
+  assert.deepEqual(found.post.map((r) => r.recordName), ['p1']);
+  assert.deepEqual(found.race, []);
+});
+
+test('any other failure finding races is still counted', async () => {
+  const store = fakeStore({ failRaces: { ckErrorCode: 'THROTTLED' } });
+  const out = await suspendAccount(store, { account: '_bad', authorName: 'LoudCrow12', length: '7d', reason: 'spam', now: NOW, removeItems: true });
+  assert.equal(out.failed, 1);
+  assert.deepEqual(out.firstError, { ckErrorCode: 'THROTTLED' });
+  await assert.rejects(itemsOf(fakeStore({ failRaces: { ckErrorCode: 'THROTTLED' } }), { account: '_bad', authorName: 'LoudCrow12' }));
 });

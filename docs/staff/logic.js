@@ -19,7 +19,23 @@ export const TYPES = {
   post:      { recordType: 'WocketAchievement', label: 'Post' },
   challenge: { recordType: 'Challenge',         label: 'Challenge' },
   name:      { recordType: 'CommunityName',     label: 'Community name' },
+  // Races (the app's `CommunityReport.Kind.race` / `.racer`, targetType
+  // "race" / "raceEntry"). Not in the Production schema until the races
+  // release deploys it: until then a query for them fails "did not find
+  // record type", which callers treat as none. Neither can be browsed: the
+  // app opens a race only by its link, so Race has no sort index and its
+  // authorName isn't queryable, and an entry has no authorName at all. Both
+  // are reached from a report (an entry also from its race's card).
+  race:      { recordType: 'Race',              label: 'Race', browse: false },
+  raceEntry: { recordType: 'RaceEntry',         label: 'Race entry', browse: false },
 };
+
+/**
+ * Types whose owner can ask the Wockett team to delete them (reason
+ * "ownerRequest"): a challenge or a race others have joined. On any other
+ * type that reason counts as an ordinary report (ck.js onePerReporter).
+ */
+export const OWNER_REQUEST_TYPES = ['challenge', 'race'];
 
 /** `targetType` for a record type, or undefined. */
 export function typeOfRecordType(recordType) {
@@ -54,7 +70,7 @@ export const REASONS = {
 /**
  * Reasons that aren't a user's report: they read in the queue but are never
  * offered as a removal reason. "ownerRequest" is the app's "ask to delete"
- * for a challenge others have joined.
+ * for a challenge or race others have joined.
  */
 export const REQUEST_REASONS = {
   ownerRequest: 'Owner asked to delete it',
@@ -206,7 +222,8 @@ export function isOwnerRequestOnly(group) {
 
 /**
  * What removing an item deletes, in order: the item, then what hangs off it
- * (a challenge's entries; the votes on a post or route). Related records are
+ * (a challenge's or race's entries; the votes on a post or route). A race
+ * entry alone has nothing hanging off it. Related records are
  * found by query, so they are described here, not listed.
  */
 export function removalPlan(type, recordName) {
@@ -214,6 +231,7 @@ export function removalPlan(type, recordName) {
   if (!t) throw new Error(`Unknown item type: ${type}`);
   const related = [];
   if (type === 'challenge') related.push({ recordType: 'ChallengeEntry', field: 'challengeRecordName', value: recordName });
+  if (type === 'race') related.push({ recordType: 'RaceEntry', field: 'raceRecordName', value: recordName });
   if (type === 'route' || type === 'post') related.push({ recordType: 'CommunityVote', field: 'targetRecordName', value: recordName });
   return { item: { recordType: t.recordType, recordName }, related };
 }
@@ -417,6 +435,23 @@ export function challengeGoal(f) {
   }
 }
 
+/** A CloudKit timestamp (ms) as YYYY-MM-DD, or '?'. */
+function isoDay(ms) {
+  const d = new Date(ms);
+  return ms && Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : '?';
+}
+
+function steps(n) {
+  const count = Number(n ?? 0);
+  return `${count.toLocaleString('en-US')} step${count === 1 ? '' : 's'}`;
+}
+
+/** A race's entries, most steps first (ties: name), as its standings read. */
+export function sortRaceEntries(records) {
+  return [...records].sort((a, b) => (Number(b.fields?.steps) || 0) - (Number(a.fields?.steps) || 0)
+    || String(a.fields?.displayName ?? '').localeCompare(String(b.fields?.displayName ?? '')));
+}
+
 /** The item as users see it: a title and lines under it. */
 export function describeItem(type, record) {
   const f = record.fields ?? {};
@@ -428,14 +463,21 @@ export function describeItem(type, record) {
         title: f.name ?? 'Route',
         lines: [[formatDistance(f.distanceMeters), f.difficultyTag, f.isLoop ? 'loop' : 'one way'].filter(Boolean).join(' · ')],
       };
-    case 'challenge': {
-      const day = (ms) => {
-        const d = new Date(ms);
-        return ms && Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : '?';
-      };
+    case 'challenge':
       return {
         title: `${f.emoji ?? ''} ${f.title ?? 'Challenge'}`.trim(),
-        lines: [`${day(f.startDate)} to ${day(f.endDate)}`, challengeGoal(f)],
+        lines: [`${isoDay(f.startDate)} to ${isoDay(f.endDate)}`, challengeGoal(f)],
+      };
+    case 'race':
+      return {
+        title: `${f.emoji ?? ''} ${f.title ?? 'Race'}`.trim(),
+        lines: [`${isoDay(f.startDate)} to ${isoDay(f.endDate)}`, `First to ${steps(f.targetSteps)}`],
+      };
+    case 'raceEntry': {
+      const status = f.leftAt ? `left ${isoDay(f.leftAt)}` : f.finishedAt ? `finished ${isoDay(f.finishedAt)}` : '';
+      return {
+        title: `${f.emoji ?? ''} ${f.displayName ?? 'Racer'}`.trim(),
+        lines: [[steps(f.steps), status].filter(Boolean).join(' · '), `In race ${f.raceRecordName ?? '?'}`],
       };
     }
     case 'name':
