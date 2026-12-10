@@ -136,7 +136,7 @@ function fakeStore({ related = [], failCreate = false, failDeletes = 0 } = {}) {
 }
 
 test('Remove writes the action with its snapshot before deleting anything', async () => {
-  const votes = [{ recordName: 'v1' }, { recordName: 'v2' }];
+  const votes = [{ recordName: 'v1', fields: { targetRecordName: 'p1' } }, { recordName: 'v2', fields: { targetRecordName: 'p1' } }];
   const store = fakeStore({ related: votes });
   const record = { recordType: 'WocketAchievement', recordName: 'p1', created: 1, fields: { message: 'x' } };
   const { related, relatedError } = await removeItem(store, { type: 'post', record, reason: 'spam', reportCount: 3 });
@@ -358,7 +358,7 @@ test('the age filter is a typed timestamp on the creation time, newest first', (
 // MARK: Third critic run
 
 test('failed related deletes are reported, not thrown: the item is already gone', async () => {
-  const store = fakeStore({ related: [{ recordName: 'v1' }] });
+  const store = fakeStore({ related: [{ recordName: 'v1', fields: { targetRecordName: 'r1' } }] });
   const realDelete = store.delete;
   let n = 0;
   store.delete = async (names) => { n += 1; if (n === 2) throw { ckErrorCode: 'THROTTLED' }; return realDelete(names); };
@@ -437,7 +437,8 @@ test('removing one race entry deletes only that entry', () => {
 });
 
 test('Remove on a race snapshots, deletes the race, then finds and deletes its entries', async () => {
-  const entries = [{ recordName: 'e1' }, { recordName: 'e2' }];
+  const entries = [{ recordName: 'e1', fields: { raceRecordName: 'race1' } }, { recordName: 'e2', fields: { raceRecordName: 'race1' } },
+    { recordName: 'other', fields: { raceRecordName: 'race2' } }];
   const store = fakeStore({ related: entries });
   const record = { recordType: 'Race', recordName: 'race1', created: 1,
                    fields: { title: 'Sprint', emoji: '🏁', targetSteps: 50000, authorName: 'Ann' } };
@@ -449,7 +450,15 @@ test('Remove on a race snapshots, deletes the race, then finds and deletes its e
   assert.equal(JSON.parse(store.calls[0][2].snapshot).fields.title, 'Sprint');
   assert.deepEqual(store.calls[1][1], ['race1']);
   assert.deepEqual(store.calls[2], ['query', 'RaceEntry', ['raceRecordName', 'race1']]);
-  assert.deepEqual(store.calls[3][1], ['e1', 'e2']);
+  assert.deepEqual(store.calls[3][1], ['e1', 'e2'], 'an entry of another race that the query let through stays');
+});
+
+test('a related record the query let through by mistake is never deleted', async () => {
+  const store = fakeStore({ related: [{ recordName: 'v9', fields: { targetRecordName: 'p2' } }, { recordName: 'v0', fields: {} }] });
+  const record = { recordType: 'WocketAchievement', recordName: 'p1', created: 1, fields: {} };
+  const { related } = await removeItem(store, { type: 'post', record, reason: 'spam' });
+  assert.equal(related, 0);
+  assert.deepEqual(store.calls.map((c) => c[0]), ['create', 'delete', 'query']);
 });
 
 test('Remove on one race entry touches nothing else', async () => {

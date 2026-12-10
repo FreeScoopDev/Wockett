@@ -246,6 +246,21 @@ test('"also remove" takes their races too, found by creator, unsorted, under the
   assert.ok(store.calls.some((c) => c[0] === 'query' && c[1] === 'RaceEntry' && c[2][0] === 'raceRecordName' && c[2][1] === 'race1'));
 });
 
+test('a race lookup failing for any reason never fails the batch, and Their items still lists the rest', async () => {
+  const post = { recordType: 'WocketAchievement', recordName: 'p1', created: 1, creator: '_bad', fields: {} };
+  const odd = { serverErrorCode: 'BAD_REQUEST', reason: 'Type is not marked indexable' };
+  const store = fakeStore({ items: { WocketAchievement: [post] }, failRaces: odd });
+  const out = await suspendAccount(store, { account: '_bad', authorName: 'LoudCrow12', length: '7d', reason: 'spam', now: NOW, removeItems: true });
+  assert.equal(out.removed, 1);
+  assert.equal(out.failed, 0);
+  assert.equal(out.firstError, null);
+  assert.deepEqual(out.racesError, odd, 'said on its own');
+  const found = await itemsOf(fakeStore({ items: { WocketAchievement: [post] }, failRaces: odd }), { account: '_bad', authorName: 'LoudCrow12' });
+  assert.deepEqual(found.post.map((r) => r.recordName), ['p1']);
+  assert.deepEqual(found.race, []);
+  assert.deepEqual(found.errors, { race: odd });
+});
+
 test('before Race is in the schema, suspending and Their items work as before', async () => {
   const post = { recordType: 'WocketAchievement', recordName: 'p1', created: 1, creator: '_bad', fields: {} };
   const store = fakeStore({ items: { WocketAchievement: [post] }, failRaces: missingRace });
@@ -258,10 +273,17 @@ test('before Race is in the schema, suspending and Their items work as before', 
   assert.deepEqual(found.race, []);
 });
 
-test('any other failure finding races is still counted', async () => {
-  const store = fakeStore({ failRaces: { ckErrorCode: 'THROTTLED' } });
-  const out = await suspendAccount(store, { account: '_bad', authorName: 'LoudCrow12', length: '7d', reason: 'spam', now: NOW, removeItems: true });
-  assert.equal(out.failed, 1);
-  assert.deepEqual(out.firstError, { ckErrorCode: 'THROTTLED' });
-  await assert.rejects(itemsOf(fakeStore({ failRaces: { ckErrorCode: 'THROTTLED' } }), { account: '_bad', authorName: 'LoudCrow12' }));
+test('a missing Race type is no races at all, with nothing to say', async () => {
+  const out = await suspendAccount(fakeStore({ failRaces: missingRace }), { account: '_bad', authorName: 'LoudCrow12', length: '7d', reason: 'spam', now: NOW, removeItems: true });
+  assert.equal(out.racesError, null);
+  const found = await itemsOf(fakeStore({ failRaces: missingRace }), { account: '_bad', authorName: 'LoudCrow12' });
+  assert.deepEqual(found.errors, {});
+});
+
+test('another type failing in Their items shows for that type only', async () => {
+  const store = fakeStore({ items: { Race: [{ recordType: 'Race', recordName: 'race1', creator: '_bad', fields: { authorName: 'LoudCrow12' } }] } });
+  store.query = async (recordType) => { if (recordType === 'SharedRoute') throw { ckErrorCode: 'THROTTLED' }; return { records: [], more: false }; };
+  const found = await itemsOf(store, { account: '_bad', authorName: 'LoudCrow12' });
+  assert.deepEqual(found.errors, { route: { ckErrorCode: 'THROTTLED' } });
+  assert.deepEqual(found.race.map((r) => r.recordName), ['race1']);
 });

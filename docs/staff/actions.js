@@ -38,7 +38,11 @@ export async function removeItem(store, { type, record, reason, note = '', repor
     // return records CloudKit's index hasn't dropped yet. The item itself is
     // already gone, so a failure here is reported, not thrown.
     try {
-      const { records } = await store.query(rel.recordType, { equals: [rel.field, rel.value], max: 10000 });
+      const found = await store.query(rel.recordType, { equals: [rel.field, rel.value], max: 10000 });
+      // Checked again on what comes back, as pagedQuery checks a creator
+      // filter: a filter CloudKit ignored or misread must not delete
+      // another item's entries or votes.
+      const records = found.records.filter((r) => r.fields?.[rel.field] === rel.value);
       if (records.length) await store.delete(records.map((r) => r.recordName));
       related += records.length;
     } catch (error) {
@@ -121,13 +125,16 @@ export async function suspendAccount(store, {
     try { await store.delete([written.recordName]); } catch { /* the error below is what matters */ }
     throw error;
   }
-  const result = { until, removed: 0, failed: 0, relatedLeft: 0, firstError: null };
+  const result = { until, removed: 0, failed: 0, relatedLeft: 0, firstError: null, racesError: null };
   if (!removeItems || !authorName) return result;
   for (const type of OWNED_TYPES) {
     let records = [];
     try {
       records = await ownedRecords(store, type, { account, authorName });
     } catch (error) {
+      // Races couldn't be looked up (the "not in the schema" text is
+      // unverified live): said on its own, not counted as a failed removal.
+      if (type === 'race') { result.racesError = error; continue; }
       result.firstError = result.firstError ?? error;
       result.failed += 1;
       continue;
@@ -149,10 +156,21 @@ export async function suspendAccount(store, {
   return result;
 }
 
-/** Their items: what the account itself created under its name, by type. */
+/**
+ * Their items: what the account itself created under its name, by type. A
+ * type that can't be looked up has [] and its error in `errors`, so one
+ * failing type (races, before their schema is live) doesn't hide the rest.
+ */
 export async function itemsOf(store, { account, authorName }) {
-  const out = {};
-  for (const type of OWNED_TYPES) out[type] = await ownedRecords(store, type, { account, authorName });
+  const out = { errors: {} };
+  for (const type of OWNED_TYPES) {
+    try {
+      out[type] = await ownedRecords(store, type, { account, authorName });
+    } catch (error) {
+      out[type] = [];
+      out.errors[type] = error;
+    }
+  }
   return out;
 }
 

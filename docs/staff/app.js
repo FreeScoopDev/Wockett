@@ -273,7 +273,9 @@ function reportCard(group, record) {
           `By ${author || 'unknown'}`,
           record ? ` · posted ${ago(record.created)}` : '',
           ` · ${group.newCount} report${group.newCount === 1 ? '' : 's'}, latest ${ago(group.latestAt)}`))),
-    type === 'race' && removable ? raceEntries(record) : null,
+    // A race already gone still lists entries a failed removal left behind,
+    // so they can be removed.
+    type === 'race' ? raceEntries(record?.recordName ?? group.target) : null,
     reasons, notes, last, buttons);
 }
 
@@ -282,10 +284,14 @@ function reportCard(group, record) {
  * Remove: loaded after the card is drawn, so a slow or failed lookup costs
  * only this list.
  */
-function raceEntries(race) {
+function raceEntries(raceRecordName) {
   const box = el('div', { class: 'small' }, el('p', { class: 'muted small' }, 'Loading entries…'));
-  store.query(TYPES.raceEntry.recordType, { equals: ['raceRecordName', race.recordName], max: 1000 }).then(({ records, more }) => {
-    const rows = sortRaceEntries(records).map((entry) => {
+  store.query(TYPES.raceEntry.recordType, { equals: ['raceRecordName', raceRecordName], max: 1000 }).then(({ records, more }) => {
+    // Only this race's entries, and none removed this session (CloudKit's
+    // index can still return them): removing one twice would write a second
+    // History record.
+    const live = records.filter((r) => r.fields?.raceRecordName === raceRecordName && !actedOn.has(r.recordName));
+    const rows = sortRaceEntries(live).map((entry) => {
       const item = describeItem('raceEntry', entry);
       return el('li', {}, `${item.title} · ${item.lines[0]} `,
         el('button', { class: 'btn', onclick: () => confirmRemove({ type: 'raceEntry', record: entry }) }, 'Remove entry'));
@@ -497,7 +503,8 @@ function confirmSuspend({ account, authorName, reason = 'other' }) {
       });
       dialog.close();
       const end = out.until === null ? 'permanently' : `until ${new Date(out.until).toLocaleDateString()}`;
-      const removed = out.removed ? ` Removed ${out.removed} item${out.removed === 1 ? '' : 's'}.` : '';
+      const races = out.racesError ? ` Their races couldn't be looked up (${describeError(out.racesError)}).` : '';
+      const removed = `${out.removed ? ` Removed ${out.removed} item${out.removed === 1 ? '' : 's'}.` : ''}${races}`;
       if (out.failed || out.relatedLeft) {
         const problems = [
           out.failed ? `${out.failed} couldn't be removed` : '',
@@ -505,7 +512,7 @@ function confirmSuspend({ account, authorName, reason = 'other' }) {
         ].filter(Boolean).join(', ');
         say(`Suspended ${who} ${end}.${removed} ${problems} (${describeError(out.firstError)}). See Their items in Suspensions.`, { error: true });
       } else {
-        say(`Suspended ${who} ${end}.${removed}`);
+        say(`Suspended ${who} ${end}.${removed}`, { error: Boolean(races) });
       }
       setTimeout(() => render(), 600);
     } catch (error) {
@@ -1357,7 +1364,10 @@ async function showItems(button, box, s) {
     const cards = OWNED_TYPES.flatMap((type) => found[type].map((record) => {
       try { return browseCard(type, record); } catch { return null; }
     }));
-    box.replaceChildren(cards.length ? el('div', {}, ...cards) : el('p', { class: 'muted small' }, `Nothing by ${s.authorName} from this account.`));
+    const failed = OWNED_TYPES.filter((type) => found.errors[type]).map((type) =>
+      el('p', { class: 'status error' }, `Couldn't look up their ${TYPES[type].label.toLowerCase()}s: ${describeError(found.errors[type])}`));
+    box.replaceChildren(...failed, cards.length ? el('div', {}, ...cards)
+      : el('p', { class: 'muted small' }, failed.length ? `Nothing else by ${s.authorName} from this account.` : `Nothing by ${s.authorName} from this account.`));
   } catch (error) {
     box.replaceChildren(el('p', { class: 'status error' }, describeError(error)));
   } finally {
