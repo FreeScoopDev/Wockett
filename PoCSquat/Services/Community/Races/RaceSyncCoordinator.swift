@@ -326,7 +326,7 @@ final class RaceSyncCoordinator {
                 // A race joined before this version (or on another phone)
                 // gets its poke state here, so its first read after the
                 // start pings what is there.
-                pokes?.didJoin(raceRecordName: name)
+                pokes?.didJoin(race, now: now)
                 await scheduleReminders(name, info: info, iFinished: false, now: now)
                 let entries = try await service.fetchEntries(for: race, now: now)
                 let result = view(race, entries, now: now)
@@ -510,7 +510,7 @@ final class RaceSyncCoordinator {
         var done = memory.done
         done.remove(race.recordName)
         memory.done = done
-        pokes?.didJoin(raceRecordName: race.recordName)
+        pokes?.didJoin(race, now: now)
         await scheduleReminders(race.recordName, info: info, iFinished: false, now: now)
     }
 

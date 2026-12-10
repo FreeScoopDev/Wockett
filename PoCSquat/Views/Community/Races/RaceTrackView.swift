@@ -142,7 +142,7 @@ struct RaceTrackView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         RaceCourseView(rows: model.rows, target: race.targetSteps, phase: standings.phase,
                                        selected: $selected,
-                                       marks: model.env.coordinator.pokes?.marks(
+                                       marks: standings.isFinal ? [:] : model.env.coordinator.pokes?.marks(
                                            raceRecordName: race.recordName, entries: model.snapshot?.entries ?? [],
                                            now: model.env.now()) ?? [:])
                         if let row = model.rows.first(where: { $0.id == selected }) {
@@ -153,7 +153,8 @@ struct RaceTrackView: View {
                     }
                     .wktCard()
                 }
-                if let pokes = model.env.coordinator.pokes {
+                // No pokes on a final race (the next sync forgets them too).
+                if !standings.isFinal, let pokes = model.env.coordinator.pokes {
                     RacePokeStrip(pokes: pokes, raceRecordName: race.recordName, rows: model.rows,
                                   now: model.env.now())
                 }

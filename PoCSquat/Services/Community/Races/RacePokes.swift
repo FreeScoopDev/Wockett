@@ -166,7 +166,8 @@ enum RacePokeRules {
         return kept
     }
 
-    /// Whether the track offers "Poke" on `target`'s row: a running race,
+    /// Whether the track offers "Poke" on `target`'s row: a running race
+    /// (not ended early because everyone finished, so never a final one),
     /// this account racing in it, the target someone else who has not left
     /// and is not hidden.
     static func offersPoke(race: Race, target: RaceEntry, entries: [RaceEntry], isMine: (RaceEntry) -> Bool,
@@ -177,7 +178,11 @@ enum RacePokeRules {
     /// Why this phone can't send a poke to `target` now; nil when it can.
     static func refusal(race: Race, target: RaceEntry, entries: [RaceEntry], isMine: (RaceEntry) -> Bool,
                         sentToday: Int, now: Date) -> RacePokeRefusal? {
-        guard isRunning(race, now: now) else { return .notRunning }
+        // The standings' phase too: a race everyone has finished is over
+        // (and may be final) before its end date.
+        guard isRunning(race, now: now),
+              RaceStandings.compute(race: race, entries: entries, now: now, isMine: isMine).phase == .running
+        else { return .notRunning }
         if isMine(target) { return .yourself }
         guard entries.contains(where: { isMine($0) && !$0.hasLeft }) else { return .notRacing }
         guard target.raceRecordName == race.recordName, !target.hasLeft, !target.isHidden,
@@ -268,6 +273,11 @@ protocol RacePokeStore: AnyObject {
     /// `RacePokeRules.maxRead`: filtered in the query, so pokes to other
     /// racers can't push mine out of the read.
     func pokes(raceRecordName: String, to entryRecordNames: [String]) async throws -> [RaceStoredRecord]
+    /// The pokes this account made in the race, newest first, at most
+    /// `RacePokeRules.maxRead`: filtered by creator in the query, so other
+    /// racers' pokes can't push mine out of the read (the sender's daily
+    /// count and the leave cleanup).
+    func myPokes(raceRecordName: String) async throws -> [RaceStoredRecord]
     /// Deleting a record that is already gone is not an error.
     func delete(recordName: String) async throws
 }
@@ -288,6 +298,12 @@ final class CloudKitRacePokeStore: RacePokeStore {
     func pokes(raceRecordName: String, to entryRecordNames: [String]) async throws -> [RaceStoredRecord] {
         try await newest(NSPredicate(format: "raceRecordName == %@ AND toEntryRecordName IN %@", raceRecordName,
                                      entryRecordNames))
+    }
+
+    func myPokes(raceRecordName: String) async throws -> [RaceStoredRecord] {
+        let me = try await container.userRecordID()
+        return try await newest(NSPredicate(format: "creatorUserRecordID == %@ AND raceRecordName == %@",
+                                            CKRecord.Reference(recordID: me, action: .none), raceRecordName))
     }
 
     private func newest(_ predicate: NSPredicate) async throws -> [RaceStoredRecord] {
@@ -354,10 +370,16 @@ final class InMemoryRacePokeStore: RacePokeStore {
         }
     }
 
-    private func newest(_ matches: (CKRecord) -> Bool) throws -> [RaceStoredRecord] {
+    /// Honours the creator filter as the CloudKit query does.
+    func myPokes(raceRecordName: String) async throws -> [RaceStoredRecord] {
+        try newest({ $0["raceRecordName"] as? String == raceRecordName }, creator: account)
+    }
+
+    private func newest(_ matches: (CKRecord) -> Bool, creator: String? = nil) throws -> [RaceStoredRecord] {
         if let failure { throw failure }
         return Array(records.values
             .filter { $0.record.recordType == RacePoke.recordType && matches($0.record) }
+            .filter { stored in creator.map { stored.creator?.recordName == $0 } ?? true }
             .sorted { ($0.createdAt ?? .distantPast, $0.record.recordID.recordName)
                 > ($1.createdAt ?? .distantPast, $1.record.recordID.recordName) }
             .prefix(RacePokeRules.maxRead))
@@ -424,12 +446,10 @@ final class RacePokeService {
     static let shared = RacePokeService(
         store: AppModelContainer.isRunningUnderTests ? InMemoryRacePokeStore() : CloudKitRacePokeStore(),
         isMine: { RaceService.shared.isMine($0) },
-        isMyAccount: { CommunityModerationStore.shared.isMine(CommunityAuthor(name: "", account: $0)) },
         ensureCanPost: { try await SuspensionService.shared.ensureCanPost() })
 
     @ObservationIgnored private let store: RacePokeStore
     @ObservationIgnored private let isMine: (RaceEntry) -> Bool
-    @ObservationIgnored private let isMyAccount: (String?) -> Bool
     @ObservationIgnored private let ensureCanPost: () async throws -> Void
     @ObservationIgnored private let defaults: UserDefaults
     /// The last leave's cleanup, for tests to await.
@@ -444,11 +464,10 @@ final class RacePokeService {
         didSet { defaults.set(mutedRaces.sorted(), forKey: Self.mutedKey) }
     }
 
-    init(store: RacePokeStore, isMine: @escaping (RaceEntry) -> Bool, isMyAccount: @escaping (String?) -> Bool,
+    init(store: RacePokeStore, isMine: @escaping (RaceEntry) -> Bool,
          ensureCanPost: @escaping () async throws -> Void, defaults: UserDefaults = .standard) {
         self.store = store
         self.isMine = isMine
-        self.isMyAccount = isMyAccount
         self.ensureCanPost = ensureCanPost
         self.defaults = defaults
         self.states = defaults.data(forKey: Self.statesKey)
@@ -507,10 +526,10 @@ final class RacePokeService {
         }
         try await ensureCanPost()
         let today = RacePokeRules.day(of: now, race: race)
-        let inCloud = try await store.pokes(raceRecordName: race.recordName)
+        let inCloud = try await store.myPokes(raceRecordName: race.recordName)
             .compactMap(RacePoke.init(stored:))
             .filter { poke in
-                isMyAccount(poke.senderAccount) && poke.toEntryRecordName == to
+                poke.toEntryRecordName == to
                     && poke.createdAt.map { RacePokeRules.day(of: $0, race: race) == today } == true
             }.count
         if max(local, inCloud) >= RacePokeRules.maxPerDay { throw RacePokeRefusal.limitReached }
@@ -525,13 +544,16 @@ final class RacePokeService {
 
     // MARK: Receive
 
-    /// Joined on this phone, or synced before the start: the race's poke
+    /// Joined on this phone, or synced, before the start: the race's poke
     /// state exists, already checked with nothing handled, so its first read
     /// after the start pings the pokes it finds. Never touches a state that
-    /// exists.
-    func didJoin(raceRecordName name: String) {
-        guard states[name] == nil else { return }
-        states[name] = RacePokeRaceState(checked: true)
+    /// exists. At or after the start it does nothing: a running race with no
+    /// state here (a reinstall rejoining through the link, which reports
+    /// "already joined") keeps its quiet first read, or every poke already
+    /// in the race would ping at once.
+    func didJoin(_ race: Race, now: Date) {
+        guard now < race.startDate, states[race.recordName] == nil else { return }
+        states[race.recordName] = RacePokeRaceState(checked: true)
     }
 
     /// One sync's pokes for `view`'s race: fetched (never for a final race,
@@ -596,12 +618,10 @@ final class RacePokeService {
         let remembered = Set(states[name]?.sent.map(\.recordName) ?? [])
         forget(raceRecordName: name)
         let store = store
-        let isMyAccount = isMyAccount
         cleanup = Task { @MainActor in
             var names = remembered
-            if let stored = try? await store.pokes(raceRecordName: name) {
-                names.formUnion(stored.compactMap(RacePoke.init(stored:))
-                    .filter { isMyAccount($0.senderAccount) }.map(\.recordName))
+            if let stored = try? await store.myPokes(raceRecordName: name) {
+                names.formUnion(stored.map(\.record.recordID.recordName))
             }
             for recordName in names.sorted() { try? await store.delete(recordName: recordName) }
         }
@@ -631,7 +651,7 @@ final class RacePokeService {
 extension RacePokeService {
     /// `-WKTRaceDemo`: three pokes received in the running race, so the
     /// track shows its marks and strip with no iCloud.
-    static func demo(isMine: @escaping (RaceEntry) -> Bool, isMyAccount: @escaping (String?) -> Bool,
+    static func demo(isMine: @escaping (RaceEntry) -> Bool,
                      ensureCanPost: @escaping () async throws -> Void, defaults: UserDefaults, me: String,
                      now: Date) -> RacePokeService {
         let store = InMemoryRacePokeStore(account: me)
@@ -645,8 +665,7 @@ extension RacePokeService {
         poke("1", from: "_demo_c", .wave, minutesAgo: 5 * 60)
         poke("2", from: "_demo_a", .turtle, minutesAgo: 2 * 60)
         poke("3", from: "_demo_b", .fire, minutesAgo: 35)
-        return RacePokeService(store: store, isMine: isMine, isMyAccount: isMyAccount, ensureCanPost: ensureCanPost,
-                               defaults: defaults)
+        return RacePokeService(store: store, isMine: isMine, ensureCanPost: ensureCanPost, defaults: defaults)
     }
 }
 #endif

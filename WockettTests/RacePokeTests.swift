@@ -137,7 +137,7 @@ struct RacePokeTests {
 
     private func pokeService(store: InMemoryRacePokeStore, defaults: UserDefaults,
                              canPost: @escaping () async throws -> Void = {}) -> RacePokeService {
-        RacePokeService(store: store, isMine: isMine, isMyAccount: { $0 == "_me" }, ensureCanPost: canPost,
+        RacePokeService(store: store, isMine: isMine, ensureCanPost: canPost,
                         defaults: defaults)
     }
 
@@ -228,10 +228,15 @@ struct RacePokeTests {
         var races: [String: Race] = [:]
         var entries: [String: [RaceEntry]] = [:]
         var joined: Set<String> = []
+        /// The next fetches fail (offline).
+        var failing = false
 
         func createRace(_ draft: RaceDraft, racerEmoji: String, calendar: Calendar, now: Date)
             async throws -> (race: Race, entry: RaceEntry) { throw Offline() }
-        func fetchRace(recordName: String) async throws -> Race? { races[recordName] }
+        func fetchRace(recordName: String) async throws -> Race? {
+            if failing { throw Offline() }
+            return races[recordName]
+        }
         func fetchEntries(for race: Race, now: Date) async throws -> [RaceEntry] { entries[race.recordName] ?? [] }
         func join(_ race: Race, emoji: String, now: Date) async throws -> RaceEntry { throw Offline() }
         func updateMyEntry(in race: Race, steps: Int, finishedAt: Date?, syncedAt: Date, now: Date)
@@ -265,6 +270,10 @@ struct RacePokeTests {
             reads += 1
             onReceiveRead?()
             return try await inner.pokes(raceRecordName: raceRecordName, to: entryRecordNames)
+        }
+        func myPokes(raceRecordName: String) async throws -> [RaceStoredRecord] {
+            reads += 1
+            return try await inner.myPokes(raceRecordName: raceRecordName)
         }
         func delete(recordName: String) async throws { try await inner.delete(recordName: recordName) }
     }
@@ -304,7 +313,7 @@ struct RacePokeTests {
         let coordinator = RaceSyncCoordinator(service: service, steps: NoSteps(), notifications: notifications,
                                               defaults: defaults, labelFor: { labels[$0] }, clock: { self.now })
         let store = CountingPokeStore()
-        let pokes = RacePokeService(store: store, isMine: service.isMine, isMyAccount: { $0 == "_me" },
+        let pokes = RacePokeService(store: store, isMine: service.isMine,
                                     ensureCanPost: {}, defaults: defaults)
         coordinator.pokes = pokes
         return Harness(coordinator: coordinator, service: service, store: store, pokes: pokes, center: center,
@@ -413,6 +422,27 @@ struct RacePokeTests {
         #expect(synced.pokePings.count == 1, "synced before the start: the first read after it pings")
     }
 
+    @Test("Reinstalled, rejoining a running race through the link (already joined), the refresh fails: the next background sync still pings none of the old pokes")
+    func reinstallRejoinRunningRaceStaysQuiet() async throws {
+        let h = try harness()
+        h.insert("old1", from: "_a", at: now.addingTimeInterval(-5 * hour))
+        h.insert("old2", from: "_b", at: now.addingTimeInterval(-2 * hour))
+        // The join reports "already joined" for a running race: the model
+        // calls `didJoin` as for a new join.
+        await h.coordinator.didJoin(h.race, now: now)
+        #expect(h.pokes.states["raceA"] == nil, "no checked state for a race already running")
+        // The refresh right after fails.
+        h.service.failing = true
+        _ = await h.coordinator.syncRace(named: "raceA", now: now)
+        #expect(h.store.reads == 0)
+        // Later, a background sync.
+        h.service.failing = false
+        _ = await h.coordinator.syncRace(named: "raceA", now: now.addingTimeInterval(hour))
+        #expect(h.store.reads == 1)
+        #expect(h.pokePings.isEmpty, "the first read on this phone is quiet")
+        #expect(h.pokes.recent(raceRecordName: "raceA").map(\.recordName) == ["old2", "old1"])
+    }
+
     @Test("A poke that shows up late, made before one already handled, pings once; one far older does not")
     func outOfOrderVisibility() async throws {
         let h = try harness()
@@ -461,6 +491,50 @@ struct RacePokeTests {
         _ = await h.coordinator.syncRace(named: "raceA", now: now)
         #expect(h.pokePings.count == 1)
         #expect(h.pokes.recent(raceRecordName: "raceA").map(\.recordName) == ["mine"])
+    }
+
+    @Test("220 newer pokes from other accounts can't hide my sent pokes from the daily count or the leave cleanup")
+    func junkCannotHideMine() async throws {
+        let h = try harness()
+        let entries = h.service.entries["raceA"] ?? []
+        // Three sent to _a today, before a reinstall: only the cloud knows them.
+        for index in 0..<RacePokeRules.maxPerDay {
+            h.insert("mine-\(index)", from: "_me", at: now.addingTimeInterval(-2 * hour + Double(index)),
+                     to: "entry-_a")
+        }
+        for index in 0..<(RacePokeRules.maxRead + 20) {
+            h.insert("junk-\(index)", from: index.isMultiple(of: 2) ? "_a" : "_b",
+                     at: now.addingTimeInterval(-Double(index)), to: index.isMultiple(of: 2) ? "entry-_b" : "entry-_a")
+        }
+        #expect(h.pokes.sentToday(race: h.race, to: "entry-_a", now: now) == 0, "the phone remembers nothing")
+        await #expect(throws: RacePokeRefusal.limitReached) {
+            try await h.pokes.send(.wave, to: entries[1], race: h.race, entries: entries, now: now)
+        }
+
+        h.coordinator.didLeave(raceRecordName: "raceA")
+        await h.pokes.cleanup?.value
+        let left = h.store.inner.recordNames
+        #expect(left.filter { $0.hasPrefix("mine-") }.isEmpty, "all of mine deleted")
+        #expect(left.count == RacePokeRules.maxRead + 20, "nobody else's")
+    }
+
+    @Test("A race everyone has finished offers no Poke and refuses one, before its end date too")
+    func noPokesOnceEveryoneFinished() throws {
+        let race = try makeRace()
+        func racer(_ account: String, finished: Bool) -> RaceEntry {
+            RaceEntry(id: CKRecord.ID(recordName: "entry-\(account)"), raceRecordName: race.recordName,
+                      displayName: "Gen\(account)", emoji: "🐕", steps: finished ? 20_000 : 5_000,
+                      finishedAt: finished ? now.addingTimeInterval(-hour) : nil, syncedAt: now, account: account,
+                      leftAt: nil, isHidden: false)
+        }
+        let racing = [racer("_me", finished: true), racer("_a", finished: false)]
+        #expect(RacePokeRules.offersPoke(race: race, target: racing[1], entries: racing, isMine: isMine, now: now))
+        let done = [racer("_me", finished: true), racer("_a", finished: true)]
+        #expect(now < race.endDate)
+        #expect(RaceStandings.compute(race: race, entries: done, now: now, isMine: isMine).isFinal)
+        #expect(!RacePokeRules.offersPoke(race: race, target: done[1], entries: done, isMine: isMine, now: now))
+        #expect(RacePokeRules.refusal(race: race, target: done[1], entries: done, isMine: isMine, sentToday: 0,
+                                      now: now) == .notRunning)
     }
 
     @Test("A race that vanishes, or that I'm no longer in, takes its poke state and \"Mute pokes\" with it")

@@ -325,7 +325,7 @@ struct CommunityDataDeletionTests {
             RacePokeSent(recordName: "sent1", toEntryRecordName: "e", at: Date())])]
         d.set(try JSONEncoder().encode(state), forKey: RacePokeService.statesKey)
         let coordinator = raceCoordinator(d)
-        let pokes = RacePokeService(store: InMemoryRacePokeStore(), isMine: { _ in false }, isMyAccount: { _ in true },
+        let pokes = RacePokeService(store: InMemoryRacePokeStore(), isMine: { _ in false },
                                     ensureCanPost: {}, defaults: d)
         coordinator.pokes = pokes
         pokes.setMuted(true, raceRecordName: "joined")

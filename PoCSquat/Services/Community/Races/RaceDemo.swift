@@ -81,7 +81,6 @@ enum RaceDemo {
             notifications: NotificationService(center: SilentNotificationCenter(), defaults: defaults),
             defaults: defaults, labels: labels)
         coordinator.pokes = .demo(isMine: service.isMine,
-                                  isMyAccount: { moderation.isMine(CommunityAuthor(name: "", account: $0)) },
                                   ensureCanPost: { try await suspensions.ensureCanPost() }, defaults: defaults,
                                   me: me, now: now)
         return RaceEnvironment(
