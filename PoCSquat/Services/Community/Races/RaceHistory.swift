@@ -183,13 +183,14 @@ struct RaceHistoryStore {
     }
 }
 
-/// "Delete my community data": what Races keeps on this phone goes too:
-/// the race history, private labels and the stored standings (and the done
-/// list beside them).
+/// "Delete my community data": the race history (and the trailing list
+/// beside it) and the private labels go. The stored standings, mutes and
+/// scheduled pings are the coordinator's: the run calls its `forgetAll()`,
+/// which cancels the pings before forgetting the races. Never clear its
+/// memory from here, or those pings could no longer be found to cancel.
 enum RacePhoneData {
     static func clear(defaults: UserDefaults) {
         RaceHistoryStore(defaults: defaults).removeAll()
         defaults.removeObject(forKey: RaceLabelStore.key)
-        RaceSyncMemory(defaults: defaults).removeAll()
     }
 }
