@@ -18,6 +18,7 @@ struct SettingsView: View {
     @AppStorage("notif_streakProtection")  private var streakProtectionEnabled = true
     @AppStorage("notif_petNudge")          private var petNudgeEnabled = true
     @AppStorage("notif_untrackedWalk")     private var untrackedWalkEnabled = false
+    @AppStorage(RaceNotificationSettings.raceUpdatesKey) private var raceUpdatesEnabled = true
     @AppStorage("walk_breakPromptMinutes") private var breakPromptMinutes = 3
     @State private var notifAuthorized = false
     @State private var notifQuiet = false
@@ -215,11 +216,23 @@ struct SettingsView: View {
                     .tint(.earthGreenFill)
                     .disabled(!(notifAuthorized || notifQuiet))
                     .listRowBackground(Color.earthCard)
+
+                    Toggle(isOn: $raceUpdatesEnabled) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Race updates")
+                                .foregroundColor(.earthCream)
+                            Text("Starts, passes, finishes and results in races you've joined")
+                                .font(.wktLabel).foregroundColor(.earthMuted)
+                        }
+                    }
+                    .tint(.earthGreenFill)
+                    .disabled(!(notifAuthorized || notifQuiet))
+                    .listRowBackground(Color.earthCard)
                 } header: {
                     WktListHeader(title: "Notifications")
                 } footer: {
                     // Was the untracked-walk switch's own caption, three lines long.
-                    Text("Wockett checks for untracked activity a few times a day, so that nudge arrives afterwards, not during it.")
+                    Text("Wockett checks for untracked activity and race progress a few times a day, so those arrive afterwards, sometimes an hour or more later.")
                         .font(.wktLabel).foregroundColor(.earthMuted)
                 }
 
@@ -566,10 +579,15 @@ struct SettingsView: View {
             // again when they come back, or the line contradicts what they did.
             if phase == .active { Task { await refreshNotificationStatus() } }
         }
-        .onChange(of: [weeklySummaryEnabled, hydrationEnabled, streakProtectionEnabled, petNudgeEnabled]) { old, new in
+        .onChange(of: [weeklySummaryEnabled, hydrationEnabled, streakProtectionEnabled, petNudgeEnabled,
+                       raceUpdatesEnabled]) { old, new in
             // A toggle switched on while delivery is only quiet is the user asking
             // for alerts — the moment for the real prompt.
             if zip(old, new).contains(where: { !$0 && $1 }) { Task { await promptForAlerts() } }
+        }
+        .onChange(of: raceUpdatesEnabled) { _, isOn in
+            // Off removes every race's scheduled pings; on puts them back.
+            Task { await RaceSyncCoordinator.shared.raceUpdatesChanged(isOn: isOn) }
         }
         .onChange(of: untrackedWalkEnabled) { _, isOn in
             guard isOn else { return }

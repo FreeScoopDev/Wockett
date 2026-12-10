@@ -6,8 +6,9 @@ import SwiftData
 //
 // Registers and handles BGTaskScheduler tasks:
 //   • healthkit-refresh  — updates today's step count, looks for a walk the
-//                          user did without tracking, and checks whether a
-//                          nomination was featured (BGAppRefreshTask, fast)
+//                          user did without tracking, checks whether a
+//                          nomination was featured, and syncs joined races
+//                          (BGAppRefreshTask, fast)
 //   • cloudkit-sync      — CloudKit reconciliation after a walk finishes (BGProcessingTask, longer-running)
 //
 // Both tasks are triggered by the system opportunistically. The app schedules
@@ -69,6 +70,10 @@ final class BackgroundTaskManager {
             // A nomination Joe featured: one local notification, at most a
             // daily CloudKit fetch, nothing at all with no contributions.
             await ContributionService.shared.backgroundCheck(notifications: .shared)
+            // Races: upload my steps, read the field, ping. Last and inside
+            // its own time limit, so the work above has already run; it
+            // never throws, and does nothing with no joined live race.
+            await RaceSyncCoordinator.shared.backgroundSync(trigger: .refreshTask)
             task.setTaskCompleted(success: true)
         }
 

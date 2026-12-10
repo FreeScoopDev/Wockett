@@ -21,6 +21,8 @@ enum NotificationAction {
     static let startWalk     = "START_WALK"
     static let saveWalk      = "SAVE_WALK"
     static let dismiss       = "DISMISS"
+    /// Not a button: a tap on a race ping (`NotificationService.pendingRaceRecordName`).
+    static let openRace      = "OPEN_RACE"
 }
 
 // MARK: - App delegate notification handler
