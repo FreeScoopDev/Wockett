@@ -23,7 +23,7 @@ import CloudKit
 //   steps          Int64       Health steps since the race's start, capped at the deadline
 //   finishedAt     Date/Time   when the racer's total crossed the target; absent until then
 //   syncedAt       Date/Time   when the racer's phone last worked out `steps`
-//   leftAt         Date/Time   when the racer left a started race; absent while racing
+//   leftAt         Date/Time   when the racer left a started race (before the deadline); absent while racing
 //
 // No query lists races: a race is opened only by its record name (a link).
 
@@ -179,7 +179,8 @@ struct RaceEntry: Identifiable, Equatable {
         self.steps = steps
         self.finishedAt = Self.acceptedFinish(record["finishedAt"] as? Date, steps: steps, race: race, now: now)
         self.syncedAt = record["syncedAt"] as? Date
-        self.leftAt = record["leftAt"] as? Date
+        // A leave before the start or in the future can't be true: not left.
+        self.leftAt = (record["leftAt"] as? Date).flatMap { $0 >= race.startDate && $0 <= now ? $0 : nil }
         self.account = CommunityAuthor.account(of: record, creator: creator)
         self.createdAt = createdAt ?? record.creationDate
         self.isHidden = false

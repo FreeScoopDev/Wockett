@@ -59,13 +59,19 @@ enum RaceRules {
     /// by U+FE0F (so "❤️" and "1️⃣" pass, a bare "1", "#" or "©" does not),
     /// or a skin-tone modifier base followed by a skin tone.
     /// Later scalars may only be U+FE0F, the keycap U+20E3, a skin tone, a
-    /// regional indicator (flags), a tag (subdivision flags), or a ZWJ
+    /// regional indicator (flags), tags (only after U+1F3F4 and ending in
+    /// U+E007F: subdivision flags), or a ZWJ
     /// followed by an emoji. A digit plus a combining mark is one character
-    /// but not an emoji.
+    /// but not an emoji. At most `maxEmojiScalars` scalars.
     static func isSingleEmoji(_ text: String) -> Bool {
         guard text.count == 1, let character = text.first else { return false }
         let scalars = Array(character.unicodeScalars)
-        guard let first = scalars.first, first.properties.isEmoji else { return false }
+        guard scalars.count <= maxEmojiScalars, let first = scalars.first, first.properties.isEmoji
+        else { return false }
+        // Tags only make a subdivision flag: after a black flag, ending in the cancel tag.
+        if scalars.contains(where: { isTag($0.value) }) {
+            guard first.value == 0x1F3F4, scalars.last?.value == 0xE007F else { return false }
+        }
         let second = scalars.count > 1 ? scalars[1] : nil
         // A skin tone after a modifier base ("✌🏿", as keyboards type it)
         // also shows it as an emoji.
@@ -80,18 +86,22 @@ enum RaceRules {
                 continue
             }
             if scalars[index - 1] == zeroWidthJoiner { continue }   // checked at the joiner
-            guard isModifier(scalar.value) else { return false }
+            guard isModifier(scalar.value) || isTag(scalar.value) else { return false }
         }
         return true
     }
 
     private static let variationSelector16: Unicode.Scalar = "\u{FE0F}"
     private static let zeroWidthJoiner: Unicode.Scalar = "\u{200D}"
-    /// U+FE0F, the keycap, skin tones, regional indicators and tags.
+    /// The longest emoji accepted, in scalars (a subdivision flag is 7, a
+    /// family with skin tones about 10).
+    static let maxEmojiScalars = 16
+    /// U+FE0F, the keycap, skin tones and regional indicators.
     private static func isModifier(_ value: UInt32) -> Bool {
         value == 0xFE0F || value == 0x20E3 || (0x1F3FB...0x1F3FF).contains(value)
-            || (0x1F1E6...0x1F1FF).contains(value) || (0xE0020...0xE007F).contains(value)
+            || (0x1F1E6...0x1F1FF).contains(value)
     }
+    private static func isTag(_ value: UInt32) -> Bool { (0xE0020...0xE007F).contains(value) }
 
     /// The title as stored: trimmed of surrounding spaces and new lines.
     static func trimmedTitle(_ title: String) -> String {

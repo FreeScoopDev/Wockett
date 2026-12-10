@@ -188,6 +188,17 @@ struct RaceStandingsTests {
         #expect(result.winners.map(\.id.recordName) == ["b"])
     }
 
+    /// A racer who "left" after the deadline, last synced before it, is
+    /// still waited for: the leave says nothing about the steps at the end.
+    @Test func leftAfterTheMomentIsStillWaitedFor() {
+        let result = standings([entry("a", steps: 9_000, synced: 70, left: 74),
+                                entry("b", steps: 15_000, synced: 72)], now: 74)
+        #expect(result.phase == .ended && !result.isFinal && result.racersToSync == 1)
+        let leftInTime = standings([entry("a", steps: 9_000, synced: 70, left: 72),
+                                    entry("b", steps: 15_000, synced: 72)], now: 74)
+        #expect(leftInTime.isFinal && leftInTime.racersToSync == 0)
+    }
+
     /// Everyone still racing has finished: a left racer who never finished
     /// does not keep the race open.
     @Test func everyoneFinishedIgnoresLeftRacers() {
@@ -223,6 +234,15 @@ struct RaceStandingsTests {
             entry("a-new", steps: 3_000, synced: 9, account: "_a", created: 2)
         ])
         #expect(racers.map(\.id.recordName) == ["a-new", "b"], "a's slot is from its first entry")
+    }
+
+    @Test func preferredEntryRule() {
+        let early = Date(timeIntervalSince1970: 1), late = Date(timeIntervalSince1970: 2)
+        #expect(RaceRoster.isPreferred(syncedAt: late, recordName: "b", over: early, recordName: "a"))
+        #expect(!RaceRoster.isPreferred(syncedAt: early, recordName: "a", over: late, recordName: "b"))
+        #expect(RaceRoster.isPreferred(syncedAt: early, recordName: "b", over: nil, recordName: "a"))
+        #expect(RaceRoster.isPreferred(syncedAt: early, recordName: "a", over: early, recordName: "b"))
+        #expect(!RaceRoster.isPreferred(syncedAt: early, recordName: "b", over: early, recordName: "a"))
     }
 
     @Test func rosterTakesTheFirstEightByCreation() {

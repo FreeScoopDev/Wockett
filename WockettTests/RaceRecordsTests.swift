@@ -176,6 +176,19 @@ struct RaceRecordsTests {
         #expect(updated["leftAt"] as? Date == leftAt)
     }
 
+    /// A `leftAt` before the start or after `now` can't be true: not left.
+    @Test func leftAtOutsideTheRaceIsIgnored() throws {
+        let race = Self.race()
+        let now = Self.start.addingTimeInterval(Self.day)
+        func leftAt(_ date: Date) throws -> Date? {
+            try #require(RaceEntry(record: Self.entryRecord(leftAt: date), race: race, now: now)).leftAt
+        }
+        #expect(try leftAt(Self.start) == Self.start)
+        #expect(try leftAt(Self.start.addingTimeInterval(-1)) == nil, "before the start")
+        #expect(try leftAt(now) == now)
+        #expect(try leftAt(now.addingTimeInterval(1)) == nil, "after now")
+    }
+
     @Test func badEntryEmojiFallsBack() throws {
         let race = Self.race()
         for bad: String? in ["🐕🐕", "x", nil] {

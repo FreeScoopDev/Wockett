@@ -30,17 +30,26 @@ struct RaceStanding: Equatable {
 /// cap and one entry per account are enforced here, by every reader, not
 /// only at join time. Pure; the service and the screens both use it.
 enum RaceRoster {
+    /// Which of one account's entries counts (also for adopting and
+    /// restoring this account's own): the newest `syncedAt`, one with a
+    /// `syncedAt` over one without, then the smaller record name.
+    static func isPreferred(syncedAt: Date?, recordName: String,
+                            over otherSyncedAt: Date?, recordName otherName: String) -> Bool {
+        switch (syncedAt, otherSyncedAt) {
+        case let (mine?, other?) where mine != other: return mine > other
+        case (.some, .none): return true
+        case (.none, .some): return false
+        default: return recordName < otherName
+        }
+    }
+
     static func racers(_ entries: [RaceEntry]) -> [RaceEntry] {
         // An entry with no account (never from CloudKit) is its own racer.
         let byAccount = Dictionary(grouping: entries) { $0.account ?? "entry:" + $0.id.recordName }
         let kept: [(entry: RaceEntry, firstCreated: Date?)] = byAccount.values.compactMap { group in
             let newest = group.max { lhs, rhs in
-                switch (lhs.syncedAt, rhs.syncedAt) {
-                case let (left?, right?) where left != right: return left < right
-                case (.none, .some): return true
-                case (.some, .none): return false
-                default: return lhs.id.recordName > rhs.id.recordName
-                }
+                isPreferred(syncedAt: rhs.syncedAt, recordName: rhs.id.recordName,
+                            over: lhs.syncedAt, recordName: lhs.id.recordName)
             }
             return newest.map { ($0, group.compactMap(\.createdAt).min()) }
         }
@@ -135,7 +144,8 @@ struct RaceStandings: Equatable {
         }
 
         func syncedBy(_ moment: Date) -> (RaceEntry) -> Bool {
-            { entry in entry.hasLeft || (entry.syncedAt.map { $0 >= moment }) ?? false }
+            // A racer who left by `moment` will never sync again: nothing to wait for.
+            { entry in (entry.leftAt.map { $0 <= moment } ?? false) || (entry.syncedAt.map { $0 >= moment } ?? false) }
         }
         let winnerConfirmed = winningMoment.map { entries.allSatisfy(syncedBy($0)) } ?? false
         let pastGrace = now >= race.endDate.addingTimeInterval(RaceRules.resultGrace)

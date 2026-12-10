@@ -92,6 +92,19 @@ struct RaceRulesTests {
         }
     }
 
+    /// Tags only make a subdivision flag; an emoji is at most 16 scalars.
+    @Test func emojiTagsAndLength() {
+        let tags = "\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}"
+        #expect(RaceRules.isSingleEmoji("🏴" + tags + "\u{E007F}"), "England's flag")
+        #expect(!RaceRules.isSingleEmoji("😀" + tags + "\u{E007F}"), "tags after a face")
+        #expect(!RaceRules.isSingleEmoji("🏴" + tags), "no cancel tag at the end")
+        let sixteen = "🏴" + String(repeating: "\u{E0067}", count: 14) + "\u{E007F}"
+        let seventeen = "🏴" + String(repeating: "\u{E0067}", count: 15) + "\u{E007F}"
+        #expect(sixteen.unicodeScalars.count == 16 && seventeen.count == 1)
+        #expect(RaceRules.isSingleEmoji(sixteen))
+        #expect(!RaceRules.isSingleEmoji(seventeen), "17 scalars")
+    }
+
     @Test func everyProblemIsReported() throws {
         let bad = draft(title: "", emoji: "x", target: 1, days: 99, startIn: 0)
         #expect(bad.problems(now: now) == [.titleEmpty, .emojiInvalid, .targetTooLow, .lengthTooLong, .startTooSoon])

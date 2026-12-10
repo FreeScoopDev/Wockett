@@ -275,7 +275,7 @@ DEFINE SCHEMA
     );
 
     RECORD TYPE RaceEntry (
-        "___createTime" TIMESTAMP,
+        "___createTime" TIMESTAMP SORTABLE,
         "___createdBy"  REFERENCE QUERYABLE,
         "___etag"       STRING,
         "___modTime"    TIMESTAMP,
