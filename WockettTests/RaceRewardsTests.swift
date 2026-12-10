@@ -299,6 +299,47 @@ struct RaceRewardsTests {
         #expect(defaults.historyWrites == 1, "written once, not at every refresh")
     }
 
+    /// A sync of a running race (or a background wake) never decodes the
+    /// stored history: the entry is built first, and only a final one reads it.
+    @Test func aRunningRaceSyncNeverReadsTheHistory() throws {
+        let defaults = try #require(CountingDefaults(suiteName: "RaceRewardsTests-\(UUID().uuidString)"))
+        let store = RaceHistoryStore(defaults: defaults)
+        store.replaceAll([past("old", endedAgo: 9, me: 1, [("Ann", 2)])])
+        let r = try race(start: now.addingTimeInterval(-12 * hour))
+        let running = standings(r, [entry("Me", 1_000, in: r), entry("Ann", 5_000, in: r)])
+        #expect(!running.isFinal)
+        defaults.historyReads = 0
+        #expect(!store.observe(race: r, standings: running, myStepsRead: true))
+        #expect(defaults.historyReads == 0, "the history key is not read for a running race")
+
+        let after = r.endDate.addingTimeInterval(hour)
+        let final = standings(r, [entry("Me", 20_000, in: r, synced: after), entry("Ann", 5_000, in: r, synced: after)],
+                              at: after)
+        #expect(store.observe(race: r, standings: final, myStepsRead: true))
+        #expect(defaults.historyReads > 0, "a final race reads it, to write once")
+    }
+
+    /// The screens read the history the coordinator writes, even when the
+    /// labels sit on other defaults (the app's labels and coordinator differ).
+    @Test func theScreensReadTheCoordinatorsHistoryNotTheLabels() async throws {
+        let defaults = Self.freshDefaults()
+        let service = FakeRaceService()
+        let labels = RaceLabelStore(defaults: Self.freshDefaults())
+        let notifications = NotificationService(center: FakeNotificationCenter(status: .provisional), defaults: defaults)
+        let coordinator = RaceSyncCoordinator(service: service, steps: NoSteps(), notifications: notifications,
+                                              defaults: defaults, labels: labels, clock: { self.now })
+        let env = RaceEnvironment(service: service, steps: NoSteps(), labels: labels, coordinator: coordinator,
+                                  isMyRace: { _ in false }, myName: { "Me" }, markDeleted: { _ in },
+                                  requestDeletion: { _, _ in .sent }, askHealthAccess: {}, now: { self.now })
+        let r = try race(start: now.addingTimeInterval(-4 * day))
+        service.races[r.recordName] = r
+        service.joined = [r.recordName]
+        service.entries[r.recordName] = [entry("Me", 15_000, in: r), entry("Ann", 9_000, in: r)]
+        _ = try await RaceSync.refresh(r, env: env)
+        #expect(env.history.entries.map(\.raceRecordName) == [r.recordName])
+        #expect(RaceRewardsSummary.make(env: env).won == 1, "the Races screen counts it")
+    }
+
     /// A screen environment whose coordinator (on a recording notification
     /// center) shares `defaults`, as the Debug seed's does.
     private func raceEnv(_ service: FakeRaceService, _ defaults: UserDefaults,
@@ -463,7 +504,7 @@ struct RaceRewardsTests {
         #expect(RaceHistoryStore(defaults: defaults).entries.isEmpty)
         #expect(defaults.object(forKey: RaceHistoryStore.trailedKey) == nil)
         #expect(memory.records.keys.sorted() == ["raceB"] && memory.done == ["raceC"])
-        #expect(CommunityDataDeletion.confirmMessage.contains("So do your race history and race standings there."))
+        #expect(CommunityDataDeletion.confirmMessage.contains("Your race history and standings on this iPhone go too."))
     }
 
     // MARK: Fakes
@@ -473,6 +514,15 @@ struct RaceRewardsTests {
     /// Counts writes of the race history.
     private final class CountingDefaults: UserDefaults, @unchecked Sendable {
         var historyWrites = 0
+        var historyReads = 0
+        override func data(forKey key: String) -> Data? {
+            if key == RaceHistoryStore.key { historyReads += 1 }
+            return super.data(forKey: key)
+        }
+        override func object(forKey key: String) -> Any? {
+            if key == RaceHistoryStore.key { historyReads += 1 }
+            return super.object(forKey: key)
+        }
         override func set(_ value: Any?, forKey key: String) {
             if key == RaceHistoryStore.key { historyWrites += 1 }
             super.set(value, forKey: key)

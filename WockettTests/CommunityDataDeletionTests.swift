@@ -356,7 +356,7 @@ struct CommunityDataDeletionTests {
         #expect(d.object(forKey: RaceFinishMemory.rematchKey) == nil)
         #expect(!memory.hasCelebrated("r1") && memory.rematch(of: "r1") == nil)
         #expect(RaceLabelStore(defaults: d).label(for: "_ann") == nil)
-        #expect(CommunityDataDeletion.confirmMessage.contains("Race labels and finishes kept on this iPhone go too."))
+        #expect(CommunityDataDeletion.confirmMessage.contains("Race labels and finishes kept on this iPhone are deleted."))
     }
 
     @Test("RaceDeletion.plan: an entry of unknown account, or a racer who left, counts as someone else's")

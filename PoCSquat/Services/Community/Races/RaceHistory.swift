@@ -163,8 +163,10 @@ enum RaceHistory {
     }
 }
 
-/// The history on this phone, in UserDefaults (the labels' defaults on the
-/// screens, `.standard` in the app). Never uploaded.
+/// The history on this phone, in UserDefaults (the sync coordinator's:
+/// `.standard` in the app, the seed's or a test's own otherwise). The screens
+/// read it through `RaceEnvironment.history`, the coordinator's store, so
+/// they read what it writes. Never uploaded.
 struct RaceHistoryStore {
     /// JSON `[RaceHistoryEntry]`.
     static let key = "wkt_raceHistory_v1"
@@ -213,9 +215,11 @@ struct RaceHistoryStore {
             trailed.append(name)
             defaults.set(Array(trailed.suffix(Self.maxTrailed)), forKey: Self.trailedKey)
         }
-        guard var all = stored(),
-              !all.contains(where: { $0.raceRecordName == name }),
-              let entry = RaceHistory.entry(race: race, standings: standings, trailed: trailed.contains(name))
+        // The entry first: a running or provisional race never decodes the
+        // stored history (up to `maxEntries`) at all.
+        guard let entry = RaceHistory.entry(race: race, standings: standings, trailed: trailed.contains(name)),
+              var all = stored(),
+              !all.contains(where: { $0.raceRecordName == name })
         else { return false }
         all.append(entry)
         all = Array(Self.ordered(all).suffix(Self.maxEntries))

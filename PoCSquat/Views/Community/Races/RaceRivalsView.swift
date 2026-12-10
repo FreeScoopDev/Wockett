@@ -4,12 +4,13 @@ import SwiftUI
 // Races (slice R5): the rewards on the race screens. The Races screen's
 // "Your racing" section (races won, the win streak, Rivals) and the record
 // line under a racer on the standings and the result. Everything is read
-// from this phone's race history (`RaceHistoryStore`, on the labels'
-// defaults); nothing is fetched.
+// from this phone's race history (`RaceHistoryStore`, the sync
+// coordinator's); nothing is fetched.
 
 extension RaceEnvironment {
-    /// This phone's race history, beside the labels.
-    var history: RaceHistoryStore { RaceHistoryStore(defaults: labels.defaults) }
+    /// This phone's race history: the store the coordinator writes, the one
+    /// source every race screen reads.
+    var history: RaceHistoryStore { coordinator.history }
 
     /// "You 3, BraveOtter42 1" under each racer row, by row id; no line for
     /// me, a racer with no account, or before any final race together. The

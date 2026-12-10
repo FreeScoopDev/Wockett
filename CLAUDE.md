@@ -410,8 +410,12 @@ way unless there's a strong reason; adding the first one is a real decision.
   `.share`, `.rematch`, `.rematchOpen`, `race.celebration` (with `.result`
   and `.close`) and `races.place`.
   R5 (2026-12-10) adds rewards, all counted from **`RaceHistoryStore`**
-  (`RaceHistory.swift`; UserDefaults `wkt_raceHistory_v1`, on the labels'
-  defaults, never uploaded): one `RaceHistoryEntry` per race, written once
+  (`RaceHistory.swift`; UserDefaults `wkt_raceHistory_v1`, on the sync
+  coordinator's defaults, `.standard` in the app, never uploaded; every race
+  screen reads it through `RaceEnvironment.history`, which is
+  `coordinator.history`, never a store of its own, and the badges, outside a
+  race environment, read the standard store as the shared coordinator
+  does, via `RaceHistoryStore.forBadges`): one `RaceHistoryEntry` per race, written once
   by `observe` when `RaceStandings.isFinal` turns true (never provisional,
   never "nobody joined"), and kept when the race record is gone. The one
   caller is `RaceSyncCoordinator.record` (every sync, the screens' through
