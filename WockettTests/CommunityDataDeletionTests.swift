@@ -1,6 +1,7 @@
 import Testing
 import CloudKit
 import Foundation
+import UserNotifications
 @testable import PoCSquat
 
 /// Settings > Community > Delete my community data (audit 2026-10-12,
