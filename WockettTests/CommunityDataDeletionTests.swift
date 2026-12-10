@@ -101,13 +101,26 @@ struct CommunityDataDeletionTests {
     private func runner(_ store: FakeStore, _ d: UserDefaults,
                         plan: @escaping (WalkChallenge) async -> ChallengeDeletion.Plan = { _ in .delete },
                         requested: @escaping (String) -> Void = { _ in },
+                        racePlan: @escaping (Race) async -> RaceDeletion.Plan? = { _ in .cancel },
+                        raceRequested: @escaping (String, Int) -> Void = { _, _ in },
                         nameDeleted: @escaping () -> Void = {}) -> CommunityDataDeletionRun {
         CommunityDataDeletionRun(
             store: store, defaults: d,
             moderation: CommunityModerationStore(defaults: d, myAccount: { "_me" }, notifications: NotificationCenter()),
             plan: plan,
             request: { c, _ in requested(c.id.recordName); return .sent },
+            racePlan: racePlan,
+            raceRequest: { r, others in raceRequested(r.recordName, others); return .sent },
             nameDeleted: nameDeleted)
+    }
+
+    /// A valid Race record named `name`.
+    private func raceRecord(_ name: String, start: Date = Date().addingTimeInterval(7_200)) -> CKRecord {
+        let made = Race.newRecord(title: "Office race", emoji: "🏁", targetSteps: 20_000, startDate: start,
+                                  endDate: start.addingTimeInterval(3 * 86_400), authorName: "BraveOtter42")
+        let r = CKRecord(recordType: Race.recordType, recordID: CKRecord.ID(recordName: name))
+        for key in made.allKeys() { r[key] = made[key] }
+        return r
     }
 
     // MARK: Behaviour
@@ -236,5 +249,91 @@ struct CommunityDataDeletionTests {
         let text = try #require(url.absoluteString.removingPercentEncoding)
         #expect(text.hasPrefix("mailto:support@wockett.app"))
         #expect(text.contains("My identifier: _abc123"))
+    }
+
+    // MARK: Races (slice R2)
+
+    @Test("A race not started is deleted; one others are racing in files the owner request and is kept")
+    func racesSortedByPlan() async {
+        let store = FakeStore()
+        store.byType = ["Race": [raceRecord("upcoming"), raceRecord("solo"), raceRecord("shared")]]
+        var asked: [String: Int] = [:]
+        let plans: [String: RaceDeletion.Plan] = ["upcoming": .cancel, "solo": .delete, "shared": .request(others: 2)]
+        let report = await runner(store, defaults(), racePlan: { plans[$0.recordName] },
+                                  raceRequested: { asked[$0] = $1 }).run()
+        #expect(store.deleted == ["upcoming", "solo"])
+        #expect(asked == ["shared": 2])
+        let races = report.results.first { $0.kind == .races }
+        #expect(races?.deleted == 2)
+        #expect(races?.requested == 1)
+        #expect(races?.failures == [])
+    }
+
+    @Test("A race whose racers couldn't be checked is kept and the failure said")
+    func raceCheckFailedKept() async {
+        let store = FakeStore()
+        store.byType = ["Race": [raceRecord("unchecked")]]
+        var asked = 0
+        let report = await runner(store, defaults(), racePlan: { _ in nil }, raceRequested: { _, _ in asked += 1 }).run()
+        #expect(store.deleted.isEmpty)
+        #expect(asked == 0)
+        let races = report.results.first { $0.kind == .races }
+        #expect(races?.deleted == 0)
+        #expect(races?.failures.count == 1)
+        #expect(report.hasFailures)
+    }
+
+    @Test("Remembered race entries are deleted even when the creator query fails, and only those are forgotten")
+    func rememberedRaceEntries() async {
+        let d = defaults()
+        d.set(["r1": "re1", "r2": "re2"], forKey: RaceService.joinedKey)
+        let store = FakeStore()
+        store.queryErrors["RaceEntry"] = CKError(.invalidArguments)
+        store.deleteErrors = ["re2": CKError(.networkFailure)]
+        let report = await runner(store, d).run()
+        #expect(store.deleted == ["re1"])
+        let entries = report.results.first { $0.kind == .raceEntries }
+        #expect(entries?.deleted == 1)
+        #expect((d.dictionary(forKey: RaceService.joinedKey) as? [String: String]) == ["r2": "re2"],
+                "the race whose entry is gone is forgotten; the one that failed is still remembered")
+    }
+
+    @Test("Race entries found by creator are deleted and the joined races forgotten")
+    func raceEntriesForgotten() async {
+        let d = defaults()
+        d.set(["r1": "re1"], forKey: RaceService.joinedKey)
+        let store = FakeStore()
+        store.byType = ["RaceEntry": [record("RaceEntry", "re1")]]
+        _ = await runner(store, d).run()
+        #expect(store.deleted == ["re1"], "found and remembered is one delete, not two")
+        #expect((d.dictionary(forKey: RaceService.joinedKey) as? [String: String]) == [:])
+    }
+
+    @Test("RaceDeletion.plan: an entry of unknown account, or a racer who left, counts as someone else's")
+    func racePlanUnknownAndLeft() throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let race = try #require(Race(record: raceRecord("planned", start: start), creator: CKRecord.ID(recordName: "_me")))
+        let after = start.addingTimeInterval(3_600)
+        let moderation = CommunityModerationStore(defaults: defaults(), myAccount: { "_me" },
+                                                  notifications: NotificationCenter())
+        func entry(_ name: String, creator: String?, leftAt: Date? = nil) throws -> RaceEntry {
+            let r = RaceEntry.newRecord(raceRecordName: "planned", displayName: "Racer", emoji: "🐕", now: start)
+            let named = CKRecord(recordType: RaceEntry.recordType, recordID: CKRecord.ID(recordName: name))
+            for key in r.allKeys() { named[key] = r[key] }
+            if let leftAt { named["leftAt"] = leftAt }
+            return try #require(RaceEntry(record: named, race: race, now: after,
+                                          creator: creator.map { CKRecord.ID(recordName: $0) }, createdAt: start))
+        }
+        let mine = try entry("e-me", creator: "_me")
+        let isMine: (RaceEntry) -> Bool = { moderation.isMine($0.author) }
+        #expect(RaceDeletion.plan(race: race, entries: [mine], isMine: isMine, now: after) == .delete)
+        #expect(RaceDeletion.plan(race: race, entries: [mine, try entry("e-unknown", creator: nil)],
+                                  isMine: isMine, now: after) == .request(others: 1),
+                "when in doubt, ask rather than delete")
+        #expect(RaceDeletion.plan(race: race, entries: [mine, try entry("e-left", creator: "_them", leftAt: start)],
+                                  isMine: isMine, now: after) == .request(others: 1),
+                "a racer who left keeps their result in the standings")
+        #expect(RaceDeletion.plan(race: race, entries: [mine, try entry("e-unknown", creator: nil)],
+                                  isMine: isMine, now: start.addingTimeInterval(-60)) == .cancel)
     }
 }

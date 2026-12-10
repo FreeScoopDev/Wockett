@@ -427,6 +427,51 @@ struct RaceServiceTests {
         #expect(AppModelContainer.isRunningUnderTests)
     }
 
+    // MARK: Delete and forget (slice R2)
+
+    @Test func deleteRaceRemovesTheRaceAndMyEntryKeepsOthersEntriesAndForgets() async throws {
+        let h = harness()
+        let (race, entry) = try await h.service.createRace(draft(), racerEmoji: "🦦", calendar: .current, now: now)
+        let other = RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "Racer0", emoji: "🐕", now: now)
+        h.store.insert(other, creator: "_racer0")
+        try await h.service.deleteRace(race, now: now)
+        #expect(!h.store.recordNames.contains(race.recordName))
+        #expect(!h.store.recordNames.contains(entry.id.recordName))
+        #expect(h.store.recordNames == [other.recordID.recordName], "someone else's entry is not this phone's to delete")
+        #expect(h.service.joinedRaceNames.isEmpty)
+    }
+
+    @Test func deleteRaceThatFailsKeepsEverything() async throws {
+        let h = harness()
+        let (race, _) = try await h.service.createRace(draft(), racerEmoji: "🦦", calendar: .current, now: now)
+        let before = h.store.recordNames
+        h.store.failure = CKError(.networkUnavailable)
+        await #expect(throws: CKError.self) { try await h.service.deleteRace(race, now: now) }
+        h.store.failure = nil
+        #expect(h.store.recordNames == before)
+        #expect(h.service.joinedRaceNames == [race.recordName], "a race that wasn't deleted is still remembered")
+    }
+
+    @Test func forgetJoinAndForgetAllJoinsTouchOnlyThisPhone() async throws {
+        let h = harness()
+        let (first, _) = try await h.service.createRace(draft(), racerEmoji: "🦦", calendar: .current, now: now)
+        let (second, _) = try await h.service.createRace(draft(), racerEmoji: "🦦", calendar: .current, now: now)
+        let records = h.store.recordNames
+        h.service.forgetJoin(raceRecordName: first.recordName)
+        #expect(h.service.joinedRaceNames == [second.recordName])
+        h.service.forgetAllJoins()
+        #expect(h.service.joinedRaceNames.isEmpty)
+        #expect(h.store.recordNames == records, "forgetting deletes nothing")
+    }
+
+    @Test func rememberedEntriesAreReadAndForgottenByEntryName() {
+        let d = Self.freshDefaults()
+        d.set(["r1": "e1", "r2": "e2"], forKey: RaceService.joinedKey)
+        #expect(RaceService.rememberedEntryNames(in: d) == ["e1", "e2"])
+        RaceService.forgetJoins(entryRecordNames: ["e1"], in: d)
+        #expect(d.dictionary(forKey: RaceService.joinedKey) as? [String: String] == ["r2": "e2"])
+    }
+
     private static var repo: URL {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     }

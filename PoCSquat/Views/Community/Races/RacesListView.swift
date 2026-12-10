@@ -28,16 +28,12 @@ struct RacesListView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: WktSpacing.betweenSections) {
                     if let notice {
-                        Text(notice)
-                            .font(.wktBodyText)
-                            .foregroundColor(.earthCream)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(Color.earthOrange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        RaceNotice(symbol: .info, tint: .earthOrange, text: notice)
+                            .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("races.notice")
                     }
                     if let failure = model.failure {
-                        Text(failure).font(.wktLabel).foregroundColor(.earthOrange)
+                        RaceNotice(symbol: .cloudError, tint: .earthOrange, text: failure)
                     }
                     if model.items.isEmpty {
                         if model.didLoad {
@@ -89,27 +85,17 @@ struct RacesListView: View {
                 didHandleStart = true
                 creating = true
             }
-            if let openRaceID { await openLinked(openRaceID) }
+            if let openRaceID {
+                switch await model.openLink(openRaceID) {
+                case .open(let race)?: opened = RaceOpen(recordName: openRaceID, race: race, justCreated: false)
+                case .notice(let text)?: notice = text
+                case nil: break
+                }
+            }
             await model.load()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.load() } }
-        }
-    }
-
-    /// A link: the race itself, or a plain line here when it's gone.
-    private func openLinked(_ recordName: String) async {
-        do {
-            let found = try await RaceSync.bounded(model.env) { [env = model.env] in
-                try await env.service.fetchRace(recordName: recordName)
-            }
-            if let found {
-                opened = RaceOpen(recordName: recordName, race: found, justCreated: false)
-            } else {
-                notice = RaceWording.missing
-            }
-        } catch {
-            notice = "Couldn't open that race. \(RaceWording.failure(error))"
         }
     }
 
@@ -139,11 +125,7 @@ struct RacesListView: View {
         let standings = item.snapshot.standings
         let rows = RaceRacerRow.rows(from: standings, isMine: model.env.service.isMine, labels: model.env.labels)
         return HStack(spacing: 12) {
-            Text(item.race.emoji)
-                .font(.system(size: 24)) // the race's emoji (data)
-                .frame(width: 44, height: 44)
-                .background(Color.earthGreen.opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .accessibilityHidden(true)
+            RaceEmojiTile(emoji: item.race.emoji)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.race.title)
                     .font(.wktRowTitle)

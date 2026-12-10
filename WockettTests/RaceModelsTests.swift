@@ -26,7 +26,6 @@ struct RaceModelsTests {
 
     /// Records what the screens asked of the environment's closures.
     private final class Calls {
-        var deleted: [String] = []
         var markedDeleted: [String] = []
         var healthAsks = 0
     }
@@ -46,7 +45,7 @@ struct RaceModelsTests {
     }
 
     private func harness(account: String = "_me", suspended: [String] = [], steps: Int = 0,
-                         store: InMemoryRaceRecordStore? = nil) -> Harness {
+                         store: InMemoryRaceRecordStore? = nil, stepSource: RaceStepSource? = nil) -> Harness {
         let defaults = Self.freshDefaults()
         let moderation = CommunityModerationStore(defaults: defaults, myAccount: { account },
                                                   notifications: NotificationCenter(), now: { self.now })
@@ -62,14 +61,10 @@ struct RaceModelsTests {
         let calls = Calls()
         let env = RaceEnvironment(
             service: service,
-            steps: Steps(count: steps),
+            steps: stepSource ?? Steps(count: steps),
             labels: RaceLabelStore(defaults: defaults),
             isMyRace: { moderation.isMine($0.author) },
             myName: { "BraveOtter42" },
-            deleteRecord: { id in
-                calls.deleted.append(id.recordName)
-                try await store.delete(recordName: id.recordName)
-            },
             markDeleted: { calls.markedDeleted.append($0.recordName) },
             requestDeletion: { _, _ in .sent },
             askHealthAccess: { calls.healthAsks += 1 },
@@ -303,12 +298,147 @@ struct RaceModelsTests {
                                          now: now), creator: "_racer0", createdAt: now)
         let later = RaceEnvironment(service: h.env.service, steps: h.env.steps, labels: h.env.labels,
                                     isMyRace: h.env.isMyRace, myName: h.env.myName,
-                                    deleteRecord: h.env.deleteRecord, markDeleted: h.env.markDeleted,
+                                    markDeleted: h.env.markDeleted,
                                     requestDeletion: h.env.requestDeletion,
                                     askHealthAccess: h.env.askHealthAccess,
                                     now: { self.now.addingTimeInterval(3 * self.hour) })
         let model = RaceTrackModel(recordName: race.recordName, env: later, race: race)
         await model.load()
         #expect(model.deletionPlan == .request(others: 1))
+    }
+
+    // MARK: Links, overlaps, cancellation (critic run 1)
+
+    @Test func aLinkOpensItsRaceOnceNotOnEveryAppearance() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store)
+        let list = RacesListModel(env: h.env)
+        guard case .open(let opened)? = await list.openLink(race.recordName) else {
+            Issue.record("the link should open its race")
+            return
+        }
+        #expect(opened.recordName == race.recordName)
+        // Popping back from the race (or Leave / Cancel) runs `.task` again.
+        #expect(await list.openLink(race.recordName) == nil)
+    }
+
+    @Test func aLinkThatFailedToLoadIsTriedAgain() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store)
+        let list = RacesListModel(env: h.env)
+        h.store.failure = CKError(.networkUnavailable)
+        guard case .notice? = await list.openLink(race.recordName) else {
+            Issue.record("a failed fetch says so")
+            return
+        }
+        #expect(!list.didOpenLink)
+        h.store.failure = nil
+        guard case .open? = await list.openLink(race.recordName) else {
+            Issue.record("the next appearance opens it")
+            return
+        }
+    }
+
+    @Test func aLinkToARaceThatIsGoneSaysSoOnce() async {
+        let h = harness()
+        let list = RacesListModel(env: h.env)
+        guard case .notice(let text)? = await list.openLink("no-such-race") else {
+            Issue.record("a missing race says so")
+            return
+        }
+        #expect(text == RaceWording.missing)
+        #expect(await list.openLink("no-such-race") == nil)
+    }
+
+    @Test func aCancelledListLoadIsNotAFailureAndKeepsTheRaces() async throws {
+        let h = harness()
+        let create = RaceCreateModel(env: h.env)
+        create.startDate = now.addingTimeInterval(2 * hour)
+        _ = try #require(await create.create())
+        let list = RacesListModel(env: h.env)
+        await list.load()
+        #expect(list.upcoming.count == 1)
+        let cancelled = Task { @MainActor in await list.load() }
+        cancelled.cancel()
+        await cancelled.value
+        #expect(list.failure == nil)
+        #expect(list.upcoming.count == 1)
+        #expect(!list.isLoading)
+    }
+
+    @Test func joiningOpenFollowsTheJoinWindow() async throws {
+        let h = harness()
+        let open = try othersRace(in: h.store, racers: 2)
+        let model = RaceTrackModel(recordName: open.recordName, env: h.env)
+        await model.load()
+        #expect(model.joiningOpen)
+        let full = try othersRace(in: h.store, racers: RaceRules.maxRacers)
+        let fullModel = RaceTrackModel(recordName: full.recordName, env: h.env)
+        await fullModel.load()
+        #expect(!fullModel.joiningOpen)
+        // Exactly at halfway the window is closed (`RaceJoinWindow`: now >= halfway).
+        let started = try othersRace(in: h.store, startIn: -1.5 * 86_400)
+        let late = RaceTrackModel(recordName: started.recordName, env: h.env)
+        await late.load()
+        #expect(!late.joiningOpen)
+    }
+
+    /// Holds every step read until released, and says when one is waiting.
+    private final class GatedSteps: RaceStepSource {
+        var reads = 0
+        var gated = true
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        private var heldWaiters: [CheckedContinuation<Void, Never>] = []
+        func stepBuckets(from start: Date, to end: Date) async throws -> [StepBucket] {
+            reads += 1
+            if gated {
+                await withCheckedContinuation { c in
+                    waiting.append(c)
+                    let arrived = heldWaiters
+                    heldWaiters = []
+                    arrived.forEach { $0.resume() }
+                }
+            }
+            return [StepBucket(start: start, end: start.addingTimeInterval(60), count: 900)]
+        }
+        func release() { waiting.forEach { $0.resume() }; waiting = [] }
+        func held() async {
+            if !waiting.isEmpty { return }
+            await withCheckedContinuation { heldWaiters.append($0) }
+        }
+    }
+
+    @Test("Two refreshes of one race at once read and save once", .timeLimit(.minutes(5)))
+    func overlappingRefreshesJoin() async throws {
+        let gate = GatedSteps()
+        let h = harness(stepSource: gate)
+        let race = try othersRace(in: h.store, startIn: -hour)
+        gate.gated = false
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        #expect(await model.join(emoji: "🦊"))
+        var saves = 0
+        h.store.saveFailure = { _ in saves += 1; return nil }
+        gate.reads = 0
+        gate.gated = true
+
+        let first = Task { @MainActor in try await RaceSync.refresh(race, env: h.env) }
+        await gate.held()
+        // The second caller reaches the join without suspending once it
+        // starts (all on the main actor); see ContributionStatusTests.
+        var started: CheckedContinuation<Void, Never>?
+        let second = Task { @MainActor in
+            started?.resume()
+            return try await RaceSync.refresh(race, env: h.env)
+        }
+        await withCheckedContinuation { started = $0 }
+        // Ungated: a second read (refreshes not joined) answers at once, so
+        // the counts fail the test instead of a read waiting for ever.
+        gate.gated = false
+        gate.release()
+        _ = try await first.value
+        _ = try await second.value
+        #expect(gate.reads == 1)
+        #expect(saves == 1)
     }
 }

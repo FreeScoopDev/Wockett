@@ -119,7 +119,7 @@ enum CommunityDataDeletion {
                   let claimed = defaults.string(forKey: CommunityNameService.claimedKey) else { return [] }
             names = [CommunityNames.recordName(for: claimed)]
         case .raceEntries:
-            names = ((defaults.dictionary(forKey: RaceService.joinedKey) as? [String: String]) ?? [:]).values.sorted()
+            names = RaceService.rememberedEntryNames(in: defaults)
         case .posts, .challenges, .races:
             names = []
         }
@@ -414,9 +414,7 @@ struct CommunityDataDeletionRun {
                 defaults.set(kept, forKey: key)
             }
         case .raceEntries:
-            let joined = (defaults.dictionary(forKey: RaceService.joinedKey) as? [String: String]) ?? [:]
-            let names = Set(gone.map(\.recordName))
-            defaults.set(joined.filter { !names.contains($0.value) }, forKey: RaceService.joinedKey)
+            RaceService.forgetJoins(entryRecordNames: Set(gone.map(\.recordName)), in: defaults)
         case .posts, .challenges, .races:
             break
         }

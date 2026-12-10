@@ -7,13 +7,13 @@ import Foundation
 enum RaceShareMessage {
     /// `isCreator` says "my" race to the one who made it, "the" to anyone else
     /// sharing it. `locale` and `timeZone` pick the number and date format;
-    /// tests pass fixed ones.
-    static func text(for race: Race, isCreator: Bool, locale: Locale = .current,
+    /// tests pass fixed ones. `now` decides whether the start shows its year.
+    static func text(for race: Race, isCreator: Bool, now: Date = Date(), locale: Locale = .current,
                      timeZone: TimeZone = .current) -> String {
         let target = race.targetSteps.formatted(.number.locale(locale))
         let invitation = """
         Join \(isCreator ? "my" : "the") "\(race.title)" step race on Wockett: \
-        first to \(target) steps wins. It starts \(startText(race.startDate, locale: locale, timeZone: timeZone)).
+        first to \(target) steps wins. It starts \(startText(race.startDate, now: now, locale: locale, timeZone: timeZone)).
         """
         // The link on a line of its own, with nothing after it: Messages would
         // fold trailing punctuation into the link.
@@ -24,10 +24,17 @@ enum RaceShareMessage {
         return "\(invitation)\n\nGet Wockett: \(AppStoreLink.page)"
     }
 
-    /// "Sat, Dec 13 at 8:00 AM" in the reader's own words for a date.
-    static func startText(_ date: Date, locale: Locale, timeZone: TimeZone) -> String {
-        var day = Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale, timeZone: timeZone)
-        day = day.weekday(.abbreviated)
+    /// "Sat, Dec 13 at 8:00 AM" in the reader's own words for a date; the
+    /// year only when it isn't this year. The join screen and the invitation
+    /// both say the start this way.
+    static func startText(_ date: Date, now: Date = Date(), locale: Locale = .current,
+                          timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        var day = Date.FormatStyle(locale: locale, timeZone: timeZone).weekday(.abbreviated).month(.abbreviated).day()
+        if calendar.component(.year, from: date) != calendar.component(.year, from: now) {
+            day = day.year()
+        }
         let time = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone)
         return "\(date.formatted(day)) at \(date.formatted(time))"
     }

@@ -50,7 +50,7 @@ final class RacesListModel {
     func load() async {
         guard !isLoading else { return }
         isLoading = true
-        defer { isLoading = false; didLoad = true }
+        defer { isLoading = false }
         if !Self.restored {
             if (try? await RaceSync.bounded(env) { [env] in try await env.service.restoreJoins() }) != nil {
                 Self.restored = true
@@ -66,6 +66,10 @@ final class RacesListModel {
                     return try await RaceSync.refresh(race, env: env)
                 }
                 if let snapshot { fresh.append(Item(snapshot: snapshot)) }
+            } catch is CancellationError {
+                // The screen went away mid-load: nothing failed, and the races
+                // shown stay as they are.
+                return
             } catch {
                 failed = RaceWording.failure(error)
                 if let old { fresh.append(old) }
@@ -73,10 +77,41 @@ final class RacesListModel {
         }
         items = fresh
         failure = failed
+        didLoad = true
     }
 
     func remove(_ recordName: String) {
         items.removeAll { $0.id == recordName }
+    }
+
+    /// What a race link comes to on this screen.
+    enum LinkOutcome {
+        case open(Race)
+        case notice(String)
+    }
+
+    /// Set once a link has been handled, so the race it opened is not pushed
+    /// again each time this screen reappears (popping back, Leave, Cancel).
+    private(set) var didOpenLink = false
+
+    /// The race a link names, once per screen: nil when it was handled
+    /// already. Marked handled before the fetch; a failed fetch clears the
+    /// mark so the next appearance tries again.
+    func openLink(_ recordName: String) async -> LinkOutcome? {
+        guard !didOpenLink else { return nil }
+        didOpenLink = true
+        do {
+            let found = try await RaceSync.bounded(env) { [env] in
+                try await env.service.fetchRace(recordName: recordName)
+            }
+            return found.map(LinkOutcome.open) ?? .notice(RaceWording.missing)
+        } catch is CancellationError {
+            didOpenLink = false
+            return nil
+        } catch {
+            didOpenLink = false
+            return .notice("Couldn't open that race. \(RaceWording.failure(error))")
+        }
     }
 }
 
@@ -123,7 +158,9 @@ final class RaceTrackModel {
     /// Joining is open (share is offered to every racer while it is).
     var joiningOpen: Bool {
         guard let race else { return false }
-        return env.now() < race.halfway && (snapshot?.entries.count ?? 0) < RaceRules.maxRacers
+        return RaceJoinWindow.refusal(start: race.startDate, deadline: race.endDate,
+                                      entryCount: snapshot?.entries.count ?? 0, hasOwnEntry: false,
+                                      now: env.now()) == nil
     }
 
     /// The core's reason this phone can't join now, if any.
@@ -170,6 +207,8 @@ final class RaceTrackModel {
                 return
             }
             race = found
+        } catch is CancellationError {
+            return
         } catch {
             if race == nil {
                 state = .failed(RaceWording.failure(error))
@@ -188,6 +227,8 @@ final class RaceTrackModel {
             let fresh = try await RaceSync.bounded(env) { [env] in try await RaceSync.refresh(race, env: env) }
             apply(fresh)
             failure = nil
+        } catch is CancellationError {
+            // Left the screen mid-refresh: not a failure; what's shown stays.
         } catch {
             failure = RaceWording.failure(error)
             if snapshot == nil, state == .loading { state = .failed(failure ?? RaceWording.fallback) }
@@ -253,22 +294,15 @@ final class RaceTrackModel {
                                  now: env.now())
     }
 
-    /// Cancels or deletes the race (deletes the race record, then my entry).
-    /// True once it is gone.
+    /// Cancels or deletes the race (`RaceServicing.deleteRace`: the race
+    /// record, then my entry). True once it is gone.
     @discardableResult
     func deleteRace() async -> Bool {
         guard let race, isCreator, !isBusy else { return false }
-        let mine = (snapshot?.entries ?? []).filter(env.service.isMine)
         isBusy = true
         defer { isBusy = false }
         do {
-            try await RaceSync.bounded(env) { [env] in
-                try await env.deleteRecord(race.id)
-                // Best effort: my entry goes too (an entry left behind belongs
-                // to a race nobody can open), then this phone forgets the race.
-                for entry in mine { try? await env.deleteRecord(entry.id) }
-                try? await env.service.leave(race, now: env.now())
-            }
+            try await RaceSync.bounded(env) { [env] in try await env.service.deleteRace(race, now: env.now()) }
             env.markDeleted(race.id)
             return true
         } catch {

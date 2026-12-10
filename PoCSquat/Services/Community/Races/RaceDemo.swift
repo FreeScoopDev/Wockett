@@ -68,7 +68,6 @@ enum RaceDemo {
             labels: labels,
             isMyRace: { moderation.isMine($0.author) },
             myName: { myName },
-            deleteRecord: { try await store.delete(recordName: $0.recordName) },
             markDeleted: { moderation.markDeleted($0) },
             requestDeletion: { _, _ in .sent },
             askHealthAccess: {})

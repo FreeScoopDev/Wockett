@@ -149,11 +149,7 @@ struct RaceTrackView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let race = model.race {
                 HStack(spacing: 14) {
-                    Text(race.emoji)
-                        .font(.system(size: 30)) // the race's emoji (data)
-                        .frame(width: 56, height: 56)
-                        .background(Color.earthGreen.opacity(0.16), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .accessibilityHidden(true)
+                    RaceEmojiTile(emoji: race.emoji, large: true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("First to \(RaceWording.steps(race.targetSteps))")
                             .font(.wktRowTitle)
@@ -197,16 +193,7 @@ struct RaceTrackView: View {
     }
 
     private func noticeLine(_ symbol: WktSymbol, _ text: String, tint: Color) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(wkt: symbol).wktIcon(.row, tint: tint).accessibilityHidden(true)
-            Text(text)
-                .font(.wktBodyText)
-                .foregroundColor(.earthCream)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        RaceNotice(symbol: symbol, tint: tint, text: text)
     }
 
     private var standingsSection: some View {
@@ -244,8 +231,7 @@ struct RaceTrackView: View {
                 Text(row.isMine ? "You" : (row.isHidden ? RaceRacerRow.hiddenName : row.generatedName))
                     .font(.wktRowTitle)
                     .foregroundColor(row.isMine ? .earthOrange : .earthCream)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let label {
                     Text(label).font(.wktLabel).foregroundColor(.earthGreen)
                 }
@@ -328,7 +314,8 @@ struct RaceTrackView: View {
     }
 
     private func shareButton(_ race: Race, compact: Bool) -> some View {
-        ShareLink(item: RaceShareMessage.text(for: race, isCreator: model.isCreator), subject: Text(race.title)) {
+        ShareLink(item: RaceShareMessage.text(for: race, isCreator: model.isCreator, now: model.env.now()),
+                  subject: Text(race.title)) {
             if compact {
                 Text("Send Invite").font(.wktLabel.weight(.semibold)).foregroundColor(.earthGreen)
                     .frame(minHeight: 44)
@@ -390,11 +377,7 @@ struct RaceTrackView: View {
             if let race = model.race {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 14) {
-                        Text(race.emoji)
-                            .font(.system(size: 30)) // the race's emoji (data)
-                            .frame(width: 56, height: 56)
-                            .background(Color.earthGreen.opacity(0.16), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .accessibilityHidden(true)
+                        RaceEmojiTile(emoji: race.emoji, large: true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(race.title).font(.wktCardTitle).foregroundColor(.earthCream)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -403,7 +386,7 @@ struct RaceTrackView: View {
                     }
                     WktDivider()
                     joinFact(.target, "First to \(RaceWording.steps(race.targetSteps))")
-                    joinFact(.calendarClock, "Starts \(RaceShareMessage.startText(race.startDate, locale: .current, timeZone: .current))")
+                    joinFact(.calendarClock, "Starts \(RaceShareMessage.startText(race.startDate, now: model.env.now()))")
                     joinFact(.communityFill, racersLine)
                 }
                 .wktCard()
@@ -474,5 +457,34 @@ struct RaceEmojiGrid: View {
                 .accessibilityAddTraits(selection == emoji ? .isSelected : [])
             }
         }
+    }
+}
+
+/// The race's emoji on its green tile: the Races list (regular) and the
+/// race's header and join screen (large).
+struct RaceEmojiTile: View {
+    let emoji: String
+    var large = false
+
+    var body: some View {
+        Text(emoji)
+            .font(.system(size: large ? 30 : 24)) // the race's emoji (data)
+            .frame(width: large ? 56 : 44, height: large ? 56 : 44)
+            .background(Color.earthGreen.opacity(0.16),
+                        in: RoundedRectangle(cornerRadius: large ? 16 : 12, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// A one-line notice on the race screens (a failed refresh, the Health hint,
+/// why joining is closed, a link to a race that's gone): a `WktBanner`.
+struct RaceNotice: View {
+    let symbol: WktSymbol
+    let tint: Color
+    let text: String
+
+    var body: some View {
+        WktBanner(symbol: symbol, tint: tint, title: text) { EmptyView() }
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
