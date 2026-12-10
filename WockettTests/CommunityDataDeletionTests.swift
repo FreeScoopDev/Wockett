@@ -1,6 +1,7 @@
 import Testing
 import CloudKit
 import Foundation
+import UserNotifications
 @testable import PoCSquat
 
 /// Settings > Community > Delete my community data (audit 2026-10-12,
@@ -281,6 +282,32 @@ struct CommunityDataDeletionTests {
         #expect(races?.deleted == 0)
         #expect(races?.failures.count == 1)
         #expect(report.hasFailures)
+    }
+
+    private struct NoSteps: RaceStepSource {
+        func stepBuckets(from start: Date, to end: Date) async throws -> [StepBucket] { [] }
+    }
+
+    @Test("Deleting community data forgets every race's stored standings, mutes and scheduled pings")
+    func forgetsRacePingsAndStandings() async throws {
+        let d = defaults()
+        let center = FakeNotificationCenter(status: .provisional)
+        let coordinator = RaceSyncCoordinator(service: RaceService.shared, steps: NoSteps(),
+                                              notifications: NotificationService(center: center, defaults: d),
+                                              defaults: d)
+        let race = try #require(Race(record: raceRecord("joined"), creator: CKRecord.ID(recordName: "_me")))
+        await coordinator.didJoin(race)
+        coordinator.settings.setMuted(true, raceRecordName: "joined")
+        #expect(center.added.contains { $0.identifier == NotificationKind.race(.start, "joined").identifier })
+        let mark = center.removedPending.count
+        var run = runner(FakeStore(), d)
+        run.raceSync = coordinator
+        _ = await run.run()
+        let removed = center.removedPending.dropFirst(mark).flatMap { $0 }
+        #expect(removed.contains(NotificationKind.race(.start, "joined").identifier))
+        #expect(removed.contains(NotificationKind.race(.endingSoon, "joined").identifier))
+        #expect(coordinator.memory.records.isEmpty)
+        #expect(!coordinator.isMuted(raceRecordName: "joined"))
     }
 
     @Test("Remembered race entries are deleted even when the creator query fails, and only those are forgotten")

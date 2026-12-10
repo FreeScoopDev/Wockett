@@ -1,6 +1,7 @@
 import Testing
 import CloudKit
 import Foundation
+import UserNotifications
 @testable import PoCSquat
 
 /// Races R2: the screens' view models through the real `RaceService` on the
@@ -35,6 +36,10 @@ struct RaceModelsTests {
         let service: RaceService
         let store: InMemoryRaceRecordStore
         let calls: Calls
+        /// Where the coordinator's pings land (quiet delivery, as from first launch).
+        let center: FakeNotificationCenter
+        let moderation: CommunityModerationStore
+        var coordinator: RaceSyncCoordinator { env.coordinator }
     }
 
     private static func freshDefaults() -> UserDefaults {
@@ -60,10 +65,17 @@ struct RaceModelsTests {
         let service = RaceService(store: recordStore ?? store, suspensions: suspensionService, moderation: moderation,
                                   claimName: { "BraveOtter42" }, defaults: defaults)
         let calls = Calls()
+        let source = stepSource ?? Steps(count: steps)
+        let labels = RaceLabelStore(defaults: defaults)
+        let center = FakeNotificationCenter(status: .provisional)
+        let coordinator = RaceSyncCoordinator(service: service, steps: source,
+                                              notifications: NotificationService(center: center, defaults: defaults),
+                                              defaults: defaults, labels: labels, clock: { self.now })
         let env = RaceEnvironment(
             service: service,
-            steps: stepSource ?? Steps(count: steps),
-            labels: RaceLabelStore(defaults: defaults),
+            steps: source,
+            labels: labels,
+            coordinator: coordinator,
             isMyRace: { moderation.isMine($0.author) },
             myName: { "BraveOtter42" },
             markDeleted: { calls.markedDeleted.append($0.recordName) },
@@ -71,7 +83,8 @@ struct RaceModelsTests {
             askHealthAccess: { calls.healthAsks += 1 },
             now: { self.now },
             calendar: .current)
-        return Harness(env: env, service: service, store: store, calls: calls)
+        return Harness(env: env, service: service, store: store, calls: calls, center: center,
+                       moderation: moderation)
     }
 
     /// A race someone else made, with `racers` others in it.
@@ -298,7 +311,7 @@ struct RaceModelsTests {
         store.insert(RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "Racer0", emoji: "🐕",
                                          now: now), creator: "_racer0", createdAt: now)
         let later = RaceEnvironment(service: h.env.service, steps: h.env.steps, labels: h.env.labels,
-                                    isMyRace: h.env.isMyRace, myName: h.env.myName,
+                                    coordinator: h.env.coordinator, isMyRace: h.env.isMyRace, myName: h.env.myName,
                                     markDeleted: h.env.markDeleted,
                                     requestDeletion: h.env.requestDeletion,
                                     askHealthAccess: h.env.askHealthAccess,
@@ -602,4 +615,170 @@ struct RaceModelsTests {
         #expect(later.entries.contains(where: h.service.isMine))
         gate.release()
     }
+
+    // MARK: Wiring (R3): the screens on the one sync path
+
+    private func pings(_ h: Harness, _ notice: RaceNotice, _ name: String) -> [UNNotificationRequest] {
+        h.center.added.filter { $0.identifier == NotificationKind.race(notice, name).identifier }
+    }
+
+    private func cancelled(_ h: Harness, _ notice: RaceNotice, _ name: String, since mark: Int) -> Bool {
+        h.center.removedPending.dropFirst(mark).flatMap { $0 }.contains(NotificationKind.race(notice, name).identifier)
+    }
+
+    /// Someone else's entry with a fixed record name, so a later call moves it.
+    private func setRacer(_ store: InMemoryRaceRecordStore, _ race: Race, account: String, name: String,
+                          steps: Int) {
+        let record = CKRecord(recordType: RaceEntry.recordType,
+                              recordID: CKRecord.ID(recordName: "entry-\(account)-\(race.recordName)"))
+        let made = RaceEntry.newRecord(raceRecordName: race.recordName, displayName: name, emoji: "🐕",
+                                       now: now.addingTimeInterval(-86_400))
+        for key in made.allKeys() { record[key] = made[key] }
+        record["steps"] = steps
+        record["syncedAt"] = now
+        store.insert(record, creator: account, createdAt: now.addingTimeInterval(-86_400))
+    }
+
+    @Test func joiningSchedulesTheRacesPingsAndLeavingCancelsThem() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store, startIn: 2 * hour)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        #expect(pings(h, .start, race.recordName).isEmpty)
+        #expect(await model.join(emoji: "🦊"))
+        #expect(pings(h, .start, race.recordName).count >= 1, "start ping scheduled at once")
+        #expect(!pings(h, .endingSoon, race.recordName).isEmpty)
+        let mark = h.center.removedPending.count
+        #expect(await model.leave())
+        #expect(cancelled(h, .start, race.recordName, since: mark))
+        #expect(cancelled(h, .endingSoon, race.recordName, since: mark))
+        #expect(h.coordinator.memory.record(race.recordName) == nil)
+    }
+
+    @Test func creatingSchedulesItsPingsAndCancellingRemovesThem() async throws {
+        let h = harness()
+        let create = RaceCreateModel(env: h.env)
+        create.startDate = now.addingTimeInterval(2 * hour)
+        let race = try #require(await create.create())
+        #expect(!pings(h, .start, race.recordName).isEmpty)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env, race: race)
+        await model.load()
+        let mark = h.center.removedPending.count
+        #expect(await model.deleteRace() == .deleted)
+        #expect(cancelled(h, .start, race.recordName, since: mark))
+        #expect(h.coordinator.memory.record(race.recordName) == nil)
+    }
+
+    @Test func muteRoundTrip() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store, startIn: 2 * hour)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        #expect(await model.join(emoji: "🦊"))
+        #expect(!model.isMuted)
+        let mark = h.center.removedPending.count
+        await model.setMuted(true)
+        #expect(model.isMuted)
+        #expect(h.coordinator.isMuted(raceRecordName: race.recordName))
+        #expect(cancelled(h, .start, race.recordName, since: mark), "muting removes its scheduled pings")
+        // The track screen opened again shows it muted.
+        #expect(RaceTrackModel(recordName: race.recordName, env: h.env).isMuted)
+        let scheduled = pings(h, .start, race.recordName).count
+        await model.setMuted(false)
+        #expect(!model.isMuted)
+        #expect(!h.coordinator.isMuted(raceRecordName: race.recordName))
+        #expect(pings(h, .start, race.recordName).count == scheduled + 1, "unmuting schedules them again")
+    }
+
+    @Test func aTrackRefreshStoresTheStandingsInTheCoordinator() async throws {
+        let h = harness(steps: 5_000)
+        let race = try othersRace(in: h.store, startIn: -hour, racers: 0)
+        setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 1_000)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        // The fresh refresh after the join goes through the coordinator too.
+        #expect(await model.join(emoji: "🦊"))
+        let stored = try #require(h.coordinator.memory.record(race.recordName)?.snapshot)
+        #expect(stored.myKey != nil)
+        #expect(stored.places[stored.myKey ?? ""] == 1)
+        #expect(model.snapshot?.myTally?.steps == 5_000)
+    }
+
+    @Test func noPingForAChangeOnTheOpenTrackButTheListPings() async throws {
+        let h = harness(steps: 5_000)
+        let race = try othersRace(in: h.store, startIn: -hour, racers: 0)
+        setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 1_000)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        #expect(await model.join(emoji: "🦊"))
+
+        // Sam passes me while I'm looking at the race: stored, no ping.
+        setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 9_000)
+        await model.refresh()
+        #expect(model.rows.first?.isMine == false, "the screen shows the pass")
+        #expect(pings(h, .passed, race.recordName).isEmpty)
+        let stored = try #require(h.coordinator.memory.record(race.recordName)?.snapshot)
+        #expect(stored.places[stored.myKey ?? ""] == 2)
+
+        // Back ahead, then passed again while only the Races list refreshes.
+        setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 2_000)
+        await model.refresh()
+        setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 9_500)
+        let list = RacesListModel(env: h.env)
+        await list.load()
+        #expect(pings(h, .passed, race.recordName).count == 1)
+    }
+
+    @Test func aPingUsesTheLabelButNeverForAHiddenRacer() async throws {
+        let h = harness(steps: 5_000)
+        let race = try othersRace(in: h.store, startIn: -hour, racers: 0)
+        setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 1_000)
+        setRacer(h.store, race, account: "_kim", name: "BoldFinch12", steps: 500)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        #expect(await model.join(emoji: "🦊"))
+        let sam = try #require(model.rows.first { $0.account == "_sam" })
+        model.setLabel("Sam", for: sam)
+        let kim = try #require(model.rows.first { $0.account == "_kim" })
+        model.setLabel("Kim", for: kim)
+
+        setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 9_000)
+        await RacesListModel(env: h.env).load()
+        let labelled = try #require(pings(h, .passed, race.recordName).last)
+        #expect(labelled.content.body.hasPrefix("Sam"), "the private label, from the screens' store")
+
+        // Kim is reported (hidden) and passes me later: never named or labelled.
+        h.moderation.report(CKRecord.ID(recordName: "entry-_kim-\(race.recordName)"))
+        setRacer(h.store, race, account: "_kim", name: "BoldFinch12", steps: 9_900)
+        let later = RaceEnvironment(service: h.env.service, steps: h.env.steps, labels: h.env.labels,
+                                    coordinator: h.env.coordinator, isMyRace: h.env.isMyRace,
+                                    myName: h.env.myName, markDeleted: h.env.markDeleted,
+                                    requestDeletion: h.env.requestDeletion,
+                                    askHealthAccess: h.env.askHealthAccess,
+                                    now: { self.now.addingTimeInterval(4 * self.hour) })
+        await RacesListModel(env: later).load()
+        let hidden = try #require(pings(h, .passed, race.recordName).last)
+        #expect(hidden !== labelled)
+        #expect(hidden.content.body.hasPrefix(RaceWordingShared.hiddenRacer))
+        #expect(!hidden.content.body.contains("Kim") && !hidden.content.body.contains("BoldFinch12"))
+    }
+
+    private struct UnreadableSteps: RaceStepSource {
+        struct Locked: Error {}
+        func stepBuckets(from start: Date, to end: Date) async throws -> [StepBucket] { throw Locked() }
+    }
+
+    @Test func stepsUnreadableStillShowsTheOthersWithTheHealthHint() async throws {
+        let h = harness(stepSource: UnreadableSteps())
+        let race = try othersRace(in: h.store, startIn: -hour, racers: 2)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        #expect(await model.join(emoji: "🦊"))
+        await model.refresh()
+        #expect(model.failure == nil)
+        #expect(model.rows.count == 3)
+        #expect(model.rows.filter { !$0.isMine }.map(\.steps).sorted() == [1_000, 2_000])
+        #expect(model.showsHealthHint)
+    }
 }
+

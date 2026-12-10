@@ -3,9 +3,10 @@ import Foundation
 import HealthKit
 
 // Races (slice R2): what the race screens run on, and the one refresh they
-// share. `RaceSync.refresh` reads my steps, uploads my entry and fetches the
-// others; it shows nothing and schedules nothing, so the background-sync slice
-// can call it as it is.
+// share. `RaceSync.refresh` is the screens' wrapper around the environment's
+// `RaceSyncCoordinator.syncRace` (the one sync path, background wakes
+// included): it adds one in-flight refresh per race, `fresh`, the deadline,
+// and turns the coordinator's result into what a screen shows.
 
 /// Everything the race screens need from outside, in one place, so tests and
 /// the Debug seed (`RaceDemo`, `-WKTRaceDemo`) hand in fakes.
@@ -13,6 +14,10 @@ struct RaceEnvironment {
     var service: RaceServicing
     var steps: RaceStepSource
     var labels: RaceLabelStore
+    /// The one sync path: uploads, stored standings, pings. Built on the same
+    /// service (the Debug seed and tests give it a notification center that
+    /// delivers nothing).
+    var coordinator: RaceSyncCoordinator
     /// Whether this account created `race`.
     var isMyRace: (Race) -> Bool
     /// The name this phone races under, for the join screen; nil before one is known.
@@ -41,6 +46,7 @@ struct RaceEnvironment {
             service: RaceService.shared,
             steps: HealthKitRaceStepSource(),
             labels: RaceLabelStore(),
+            coordinator: .shared,
             isMyRace: { moderation.isMine($0.author) },
             myName: { CommunityNameService.shared.displayName },
             markDeleted: { moderation.markDeleted($0) },
@@ -65,6 +71,17 @@ struct RaceRefreshSnapshot {
     let standings: RaceStandings
     /// Nil when this phone isn't racing, before the start, or when Health couldn't be read.
     let myTally: RaceTally?
+
+    init(race: Race, entries: [RaceEntry], standings: RaceStandings, myTally: RaceTally?) {
+        self.race = race
+        self.entries = entries
+        self.standings = standings
+        self.myTally = myTally
+    }
+
+    init(_ view: RaceSyncView) {
+        self.init(race: view.race, entries: view.entries, standings: view.standings, myTally: view.myTally)
+    }
 }
 
 @MainActor
@@ -73,10 +90,12 @@ enum RaceSync {
     /// with a token so a finished refresh clears only its own slot.
     private static var inFlight: [String: (token: UUID, task: Task<RaceRefreshSnapshot, Error>)] = [:]
 
-    /// Reads my steps, uploads my entry, fetches everyone's. No UI, no
-    /// notification. A Health read that fails skips the upload and still
-    /// fetches the others; a CloudKit failure throws, and the caller keeps
-    /// what it showed before. A refresh asked for while one for the same race
+    /// Reads my steps, uploads my entry, fetches everyone's, through the
+    /// coordinator (which stores the standings and decides pings; with
+    /// `looking`, the person has this race open, so it raises none). A Health
+    /// read that fails skips the upload and still fetches the others; a
+    /// CloudKit failure throws, and the caller keeps what it showed before; a
+    /// race that is gone throws `RaceSyncError.vanished`. A refresh asked for while one for the same race
     /// is running joins it (pull to refresh, coming to the front and the
     /// Races list can overlap), so overlapping callers read and save once.
     /// Not a lock: a refresh that timed out has freed its slot but may still
@@ -89,8 +108,14 @@ enum RaceSync {
     /// The environment's deadline bounds the shared refresh itself, and the
     /// refresh frees its slot when it ends, timed out included: a hung call
     /// can't make every later refresh join it.
-    static func refresh(_ race: Race, env: RaceEnvironment, fresh: Bool = false) async throws -> RaceRefreshSnapshot {
-        let slot = key(race, env)
+    static func refresh(_ race: Race, env: RaceEnvironment, fresh: Bool = false,
+                        looking: Bool = false) async throws -> RaceRefreshSnapshot {
+        try await refresh(named: race.recordName, env: env, fresh: fresh, looking: looking)
+    }
+
+    static func refresh(named name: String, env: RaceEnvironment, fresh: Bool = false,
+                        looking: Bool = false) async throws -> RaceRefreshSnapshot {
+        let slot = key(name, env)
         if let running = inFlight[slot] {
             if !fresh { return try await running.task.value }
             _ = try? await running.task.value
@@ -100,7 +125,7 @@ enum RaceSync {
         let token = UUID()
         let task = Task { @MainActor in
             defer { if inFlight[slot]?.token == token { inFlight[slot] = nil } }
-            return try await bounded(env) { try await refreshNow(race, env: env) }
+            return try await bounded(env) { try await refreshNow(name, env: env, looking: looking) }
         }
         inFlight[slot] = (token, task)
         return try await task.value
@@ -108,27 +133,37 @@ enum RaceSync {
 
     /// Whether a refresh of `race` holds its slot now (for tests).
     static func isRefreshing(_ race: Race, env: RaceEnvironment) -> Bool {
-        inFlight[key(race, env)] != nil
+        inFlight[key(race.recordName, env)] != nil
     }
 
-    private static func key(_ race: Race, _ env: RaceEnvironment) -> String {
-        "\(ObjectIdentifier(env.service).hashValue)/\(race.recordName)"
+    private static func key(_ name: String, _ env: RaceEnvironment) -> String {
+        "\(ObjectIdentifier(env.service).hashValue)/\(name)"
     }
 
-    private static func refreshNow(_ race: Race, env: RaceEnvironment) async throws -> RaceRefreshSnapshot {
+    /// One coordinator sync, as a screen sees it. A background sync of the
+    /// same race already running is waited for, then a new one runs (it may
+    /// have started before the caller's change). A race this account is no
+    /// longer in (left on another phone) is read again as a visitor.
+    private static func refreshNow(_ name: String, env: RaceEnvironment, looking: Bool) async throws
+        -> RaceRefreshSnapshot {
         let now = env.now()
-        var tally: RaceTally?
-        if env.service.joinedRaceNames.contains(race.recordName), now > race.startDate {
-            tally = try? await RaceProgress.myTally(race: race, source: env.steps, now: now)
-            if let tally {
-                _ = try await env.service.updateMyEntry(in: race, steps: tally.steps, finishedAt: tally.finishedAt,
-                                                        syncedAt: now, now: now)
+        for _ in 0..<3 {
+            switch await env.coordinator.syncRace(named: name, now: now, quiet: looking) {
+            case .synced(let view), .stepsUnreadable(let view), .upcoming(let view), .notJoined(let view):
+                return RaceRefreshSnapshot(view)
+            case .vanished:
+                throw RaceSyncError.vanished
+            case .failed(let error):
+                throw error
+            case .notRacing:
+                continue
+            case .busy:
+                await env.coordinator.waitForSync(named: name)
+                try Task.checkCancellation()
             }
         }
-        let entries = try await env.service.fetchEntries(for: race, now: now)
-        let standings = RaceStandings.compute(race: race, entries: entries, now: now,
-                                              isMine: env.service.isMine)
-        return RaceRefreshSnapshot(race: race, entries: entries, standings: standings, myTally: tally)
+        // Another sync of this race kept starting first: too long for a screen.
+        throw RaceSyncError.timedOut
     }
 
     /// `work`, or `RaceSyncError.timedOut` after the environment's deadline.
@@ -142,5 +177,13 @@ enum RaceSync {
 
 enum RaceSyncError: LocalizedError, Equatable {
     case timedOut
-    var errorDescription: String? { RaceWording.timedOut }
+    /// Deleted, cancelled or hidden.
+    case vanished
+
+    var errorDescription: String? {
+        switch self {
+        case .timedOut: RaceWording.timedOut
+        case .vanished: RaceWording.missing
+        }
+    }
 }

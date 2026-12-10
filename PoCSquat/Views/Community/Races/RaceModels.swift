@@ -61,11 +61,9 @@ final class RacesListModel {
         for name in env.service.joinedRaceNames.sorted() {
             let old = items.first { $0.id == name }
             do {
-                let snapshot = try await RaceSync.bounded(env) { [env] () -> RaceRefreshSnapshot? in
-                    guard let race = try await env.service.fetchRace(recordName: name) else { return nil }
-                    return try await RaceSync.refresh(race, env: env)
-                }
-                if let snapshot { fresh.append(Item(snapshot: snapshot)) }
+                fresh.append(Item(snapshot: try await RaceSync.refresh(named: name, env: env)))
+            } catch RaceSyncError.vanished {
+                // Gone: it drops out of the list.
             } catch is CancellationError {
                 // The screen went away mid-load: nothing failed, and the races
                 // shown stay as they are.
@@ -148,6 +146,8 @@ final class RaceTrackModel {
     private(set) var isBusy = false
     /// What a Join, Leave or Cancel came to, for an alert.
     var actionMessage: String?
+    /// "Mute updates for this race" is on (no pings for it on this phone).
+    private(set) var isMuted = false
 
     @ObservationIgnored let env: RaceEnvironment
 
@@ -155,6 +155,7 @@ final class RaceTrackModel {
         self.recordName = recordName
         self.env = env
         self.race = race
+        self.isMuted = env.coordinator.isMuted(raceRecordName: recordName)
     }
 
     var isCreator: Bool { race.map(env.isMyRace) ?? false }
@@ -227,7 +228,8 @@ final class RaceTrackModel {
     }
 
     /// Reads my steps, uploads them, fetches the others. A failure keeps the
-    /// standings already shown and says so in one line. `fresh` after a
+    /// standings already shown and says so in one line. The person is looking
+    /// at this race, so the sync raises no ping for what it finds. `fresh` after a
     /// change of this phone's (`RaceSync.refresh`): never a refresh that
     /// started before it. Not bounded again here: the refresh it waits for
     /// and its own each have the deadline, and one bound around both would
@@ -235,9 +237,11 @@ final class RaceTrackModel {
     func refresh(fresh: Bool = false) async {
         guard let race else { return }
         do {
-            let latest = try await RaceSync.refresh(race, env: env, fresh: fresh)
+            let latest = try await RaceSync.refresh(race, env: env, fresh: fresh, looking: true)
             apply(latest)
             failure = nil
+        } catch RaceSyncError.vanished {
+            state = .missing
         } catch is CancellationError {
             // Left the screen mid-refresh: not a failure; what's shown stays.
         } catch {
@@ -250,6 +254,14 @@ final class RaceTrackModel {
         snapshot = fresh
         rows = RaceRacerRow.rows(from: fresh.standings, isMine: env.service.isMine, labels: env.labels)
         state = isJoined || hasOwnEntry ? .racing : .joining
+        // A final, left or vanished race loses its mute in the coordinator.
+        isMuted = env.coordinator.isMuted(raceRecordName: recordName)
+    }
+
+    /// The track screen's "Mute updates for this race" / "Unmute".
+    func setMuted(_ muted: Bool) async {
+        await env.coordinator.setMuted(muted, raceRecordName: recordName, now: env.now())
+        isMuted = env.coordinator.isMuted(raceRecordName: recordName)
     }
 
     /// After a label changed: the names again, no network.
@@ -267,6 +279,7 @@ final class RaceTrackModel {
         await env.askHealthAccess()
         do {
             _ = try await RaceSync.bounded(env) { [env] in try await env.service.join(race, emoji: emoji, now: env.now()) }
+            await env.coordinator.didJoin(race, now: env.now())
             await refresh(fresh: true)
             state = .racing
             return true
@@ -274,6 +287,7 @@ final class RaceTrackModel {
             // This account is in already (a reinstall, another phone): open
             // the race, with this phone remembering it so updates resume.
             _ = try? await RaceSync.bounded(env) { [env] in try await env.service.restoreJoins() }
+            if isJoined { await env.coordinator.didJoin(race, now: env.now()) }
             await refresh(fresh: true)
             state = .racing
             return true
@@ -291,6 +305,8 @@ final class RaceTrackModel {
         defer { isBusy = false }
         do {
             try await RaceSync.bounded(env) { [env] in try await env.service.leave(race, now: env.now()) }
+            env.coordinator.didLeave(raceRecordName: race.recordName)
+            isMuted = false
             return true
         } catch {
             actionMessage = RaceWording.failure(error)
@@ -324,6 +340,7 @@ final class RaceTrackModel {
         defer { isBusy = false }
         do {
             try await RaceSync.bounded(env) { [env] in try await env.service.deleteRace(race, now: env.now()) }
+            env.coordinator.didLeave(raceRecordName: race.recordName)
             env.markDeleted(race.id)
             return .deleted
         } catch RaceDeletionRefusal.othersJoined(let others) {
@@ -428,6 +445,7 @@ final class RaceCreateModel {
                 try await env.service.createRace(draft, racerEmoji: racerEmoji, calendar: env.calendar, now: env.now())
             }
             failure = nil
+            await env.coordinator.didJoin(made.race, now: env.now())
             return made.race
         } catch {
             failure = RaceWording.failure(error)

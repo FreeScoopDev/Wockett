@@ -377,4 +377,41 @@ struct NotificationServiceTests {
         svc.pruneExpiredWalkReminders()
         #expect(svc.walkReminders == [daily])
     }
+
+    // MARK: Race ping taps (R3 wiring)
+
+    private func racePingTap(_ svc: NotificationService, race: String) async {
+        let content = UNMutableNotificationContent()
+        content.userInfo = [RaceNotifications.raceRecordNameKey: race]
+        await svc.handle(actionIdentifier: UNNotificationDefaultActionIdentifier,
+                         notificationIdentifier: NotificationKind.race(.passed, race).identifier,
+                         snapshot: NotificationSnapshot(content))
+    }
+
+    @Test func aRacePingTapWhileRunningOpensThatRaceThroughTheLinkInbox() async {
+        let (svc, _, _) = make()
+        let inbox = RaceLinkInbox()
+        await racePingTap(svc, race: "raceA")
+        // What the app root's handleNotificationAction does for `.openRace`.
+        #expect(svc.consumePendingAction() == NotificationAction.openRace)
+        #expect(inbox.takePendingRace(from: svc))
+        #expect(inbox.consume() == "raceA")
+        #expect(!inbox.takePendingRace(from: svc), "taken once")
+        #expect(inbox.pending == nil)
+    }
+
+    @Test func aRacePingTapThatLaunchedTheAppIsOpenedFromLaunch() async {
+        let (first, center, defaults) = make()
+        await racePingTap(first, race: "raceB")
+        // A new process: the action in memory is gone, the race is persisted,
+        // and `.task` hands it to the inbox.
+        let relaunched = NotificationService(center: center, defaults: defaults)
+        #expect(relaunched.consumePendingAction() == nil)
+        let inbox = RaceLinkInbox()
+        #expect(inbox.takePendingRace(from: relaunched))
+        #expect(inbox.pending == "raceB")
+        #expect(NotificationService(center: center, defaults: defaults).pendingRaceRecordName == nil,
+                "consumed for good")
+    }
 }
+

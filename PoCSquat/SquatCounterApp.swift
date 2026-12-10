@@ -270,6 +270,8 @@ struct SquatCounterApp: App {
                 }
                 handleWalkIntent()
                 handleChallengeLink()
+                // A race-ping tap kept from before this launch (persisted).
+                RaceLinkInbox.shared.takePendingRace(from: .shared)
                 handleRaceLink()
                 ActivityDetectionService.shared.startDetectionIfAuthorized()
                 // Blocks live in your private iCloud too: bring in ones made on
@@ -308,6 +310,9 @@ struct SquatCounterApp: App {
             // Save the walk the nudge described and show it, so the user can see
             // it landed — and rename or retype it from history if they want.
             saveUntrackedWalk()
+        case NotificationAction.openRace:
+            // A race ping: Community → Races → that race, through the link inbox.
+            RaceLinkInbox.shared.takePendingRace(from: service)
         default:
             break
         }

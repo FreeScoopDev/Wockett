@@ -70,4 +70,16 @@ final class RaceLinkInbox {
         defer { pending = nil }
         return pending
     }
+
+    /// A tap on a race ping: holds the race `notifications` kept for it (the
+    /// same route as a link from here on). False, and nothing held, when no
+    /// tap is pending. Called on `NotificationAction.openRace` and from
+    /// `.task` at launch, because a tap that launches the app runs the
+    /// delegate before the root view exists.
+    @discardableResult
+    func takePendingRace(from notifications: NotificationService) -> Bool {
+        guard let recordName = notifications.consumePendingRace(), RaceLink.isValid(recordName) else { return false }
+        pending = recordName
+        return true
+    }
 }

@@ -30,7 +30,7 @@ struct RaceRacerRow: Identifiable, Equatable {
     /// The core's entry, for Report.
     let entry: RaceEntry
 
-    static let hiddenName = "Hidden racer"
+    static let hiddenName = RaceWordingShared.hiddenRacer
     static let hiddenEmoji = "•"
 
     var shownName: String { isHidden ? Self.hiddenName : name }
@@ -178,7 +178,7 @@ enum RaceWording {
         if let local = error as? RaceJoinRefusal { return local.errorDescription ?? fallback }
         if let problem = error as? RaceProblem { return problem.errorDescription ?? fallback }
         if let saved = error as? RaceServiceError { return saved.errorDescription ?? fallback }
-        if error is RaceSyncError { return timedOut }
+        if let sync = error as? RaceSyncError { return sync.errorDescription ?? timedOut }
         switch (error as? CKError)?.code {
         case .notAuthenticated?:
             return "Sign in to iCloud in the Settings app to race."
@@ -194,6 +194,10 @@ enum RaceWording {
     static let fallback = "Couldn't update the race. Pull down to try again."
     static let timedOut = "That's taking too long. Check your connection and try again."
     static let missing = "That race isn't available. It may have been cancelled or removed."
+    /// The track screen's per-race mute (the "Race updates" switch in Settings covers every race).
+    static let mute = "Mute updates for this race"
+    static let unmute = "Unmute"
+    static let mutedNotice = "Updates for this race are muted. Unmute it from the menu."
 }
 
 extension RaceWording {

@@ -190,6 +190,10 @@ struct RaceTrackView: View {
         if model.showsHealthHint {
             noticeLine(.openHealth, RaceWording.healthHint, tint: .accentHealth)
         }
+        if model.isMuted && model.isJoined {
+            noticeLine(.notificationsOff, RaceWording.mutedNotice, tint: .earthMuted)
+                .accessibilityIdentifier("race.muted")
+        }
     }
 
     private func noticeLine(_ symbol: WktSymbol, _ text: String, tint: Color) -> some View {
@@ -331,6 +335,12 @@ struct RaceTrackView: View {
         if let race = model.race, model.state == .racing || model.state == .joining {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if model.isJoined {
+                        Button(model.isMuted ? RaceWording.unmute : RaceWording.mute) {
+                            Task { await model.setMuted(!model.isMuted) }
+                        }
+                        .accessibilityIdentifier("race.mute")
+                    }
                     CommunityReportButton("Report Race", author: race.author) { report = CommunityReport(race: race) }
                     if model.isJoined && model.isCreator {
                         Button("Leave Race", role: .destructive) { confirmLeave = true }

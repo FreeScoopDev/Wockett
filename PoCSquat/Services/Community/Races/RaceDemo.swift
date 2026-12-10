@@ -1,6 +1,7 @@
 #if DEBUG
 import CloudKit
 import Foundation
+import UserNotifications
 
 // Races (slice R2): `-WKTRaceDemo`, a Debug-only seed in the style of
 // `-WKTDemo`. The race screens run on an in-memory store holding a running
@@ -36,6 +37,18 @@ enum RaceDemo {
         func suspensions() async throws -> [Suspension] { [] }
     }
 
+    /// Delivers nothing: the seed's syncs go through the real coordinator,
+    /// but its pings must not reach the Simulator's notification centre.
+    private final class SilentNotificationCenter: NotificationCentering {
+        func authorizationStatus() async -> UNAuthorizationStatus { .denied }
+        func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool { false }
+        func add(_ request: UNNotificationRequest) async throws {}
+        func removePending(withIdentifiers ids: [String]) {}
+        func removeDelivered(withIdentifiers ids: [String]) {}
+        func pendingIdentifiers() async -> [String] { [] }
+        func setCategories(_ categories: Set<UNNotificationCategory>) {}
+    }
+
     /// Steps per race start: my total in each seeded race.
     private struct FixedSteps: RaceStepSource {
         let byStart: [Date: Int]
@@ -61,11 +74,16 @@ enum RaceDemo {
                                   claimName: { myName }, defaults: defaults)
         let labels = RaceLabelStore(defaults: defaults)
         labels.setLabel("Sam from work", for: "_demo_b")
-        let steps = seed(store: store, defaults: defaults, now: now)
+        let steps = FixedSteps(byStart: seed(store: store, defaults: defaults, now: now))
+        let coordinator = RaceSyncCoordinator(
+            service: service, steps: steps,
+            notifications: NotificationService(center: SilentNotificationCenter(), defaults: defaults),
+            defaults: defaults, labels: labels)
         return RaceEnvironment(
             service: service,
-            steps: FixedSteps(byStart: steps),
+            steps: steps,
             labels: labels,
+            coordinator: coordinator,
             isMyRace: { moderation.isMine($0.author) },
             myName: { myName },
             markDeleted: { moderation.markDeleted($0) },

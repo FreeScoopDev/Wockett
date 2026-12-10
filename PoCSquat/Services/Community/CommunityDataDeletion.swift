@@ -243,6 +243,9 @@ struct CommunityDataDeletionRun {
     var raceRequest: (Race, Int) async -> ChallengeDeletion.RequestOutcome = {
         await RaceDeletion.request($0, others: $1)
     }
+    /// Races (slice R3): the stored standings, mutes and scheduled pings this
+    /// phone keeps for its races, forgotten once the run has gone through.
+    var raceSync: RaceSyncCoordinator = .shared
     /// Called once the name claim is deleted.
     var nameDeleted: () -> Void = { CommunityNameService.shared.startOver() }
     var sleep: OptimisticVote.Sleep = { try await Task.sleep(for: $0) }
@@ -274,6 +277,8 @@ struct CommunityDataDeletionRun {
         }
         // Votes are gone; the one-time catch-up must never send them again.
         defaults.set(true, forKey: UnsentVoteCatchUp.doneKey)
+        // No race pings or remembered standings for races just deleted or left.
+        raceSync.forgetAll()
         return report
     }
 
