@@ -13,7 +13,7 @@ import Observation
 @Observable
 final class RacesListModel {
     struct Item: Identifiable {
-        let snapshot: RaceSnapshot
+        let snapshot: RaceRefreshSnapshot
         var id: String { snapshot.race.recordName }
         var race: Race { snapshot.race }
         var phase: RacePhase { snapshot.standings.phase }
@@ -61,7 +61,7 @@ final class RacesListModel {
         for name in env.service.joinedRaceNames.sorted() {
             let old = items.first { $0.id == name }
             do {
-                let snapshot = try await RaceSync.bounded(env) { [env] () -> RaceSnapshot? in
+                let snapshot = try await RaceSync.bounded(env) { [env] () -> RaceRefreshSnapshot? in
                     guard let race = try await env.service.fetchRace(recordName: name) else { return nil }
                     return try await RaceSync.refresh(race, env: env)
                 }
@@ -141,7 +141,7 @@ final class RaceTrackModel {
     let recordName: String
     private(set) var state: State = .loading
     private(set) var race: Race?
-    private(set) var snapshot: RaceSnapshot?
+    private(set) var snapshot: RaceRefreshSnapshot?
     private(set) var rows: [RaceRacerRow] = []
     /// A plain line when the last refresh failed; the last standings stay.
     private(set) var failure: String?
@@ -229,13 +229,13 @@ final class RaceTrackModel {
     /// Reads my steps, uploads them, fetches the others. A failure keeps the
     /// standings already shown and says so in one line. `fresh` after a
     /// change of this phone's (`RaceSync.refresh`): never a refresh that
-    /// started before it.
+    /// started before it. Not bounded again here: the refresh it waits for
+    /// and its own each have the deadline, and one bound around both would
+    /// call a fresh refresh that worked "timed out".
     func refresh(fresh: Bool = false) async {
         guard let race else { return }
         do {
-            let latest = try await RaceSync.bounded(env) { [env] in
-                try await RaceSync.refresh(race, env: env, fresh: fresh)
-            }
+            let latest = try await RaceSync.refresh(race, env: env, fresh: fresh)
             apply(latest)
             failure = nil
         } catch is CancellationError {
@@ -246,7 +246,7 @@ final class RaceTrackModel {
         }
     }
 
-    private func apply(_ fresh: RaceSnapshot) {
+    private func apply(_ fresh: RaceRefreshSnapshot) {
         snapshot = fresh
         rows = RaceRacerRow.rows(from: fresh.standings, isMine: env.service.isMine, labels: env.labels)
         state = isJoined || hasOwnEntry ? .racing : .joining

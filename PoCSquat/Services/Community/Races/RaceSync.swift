@@ -27,6 +27,8 @@ struct RaceEnvironment {
     var calendar: Calendar = .current
     /// How long one refresh may take before the screen says so.
     var deadline: Duration = .seconds(20)
+    /// How `deadline` is waited out (a test steps it by hand).
+    var sleep: OptimisticVote.Sleep = { try await Task.sleep(for: $0) }
 
     @MainActor
     static let live: RaceEnvironment = {
@@ -57,7 +59,7 @@ enum RaceHealthAccess {
 }
 
 /// One race as last seen: its entries, standings and my own total.
-struct RaceSnapshot {
+struct RaceRefreshSnapshot {
     let race: Race
     let entries: [RaceEntry]
     let standings: RaceStandings
@@ -69,14 +71,16 @@ struct RaceSnapshot {
 enum RaceSync {
     /// The refresh running for each race (keyed by service and record name),
     /// with a token so a finished refresh clears only its own slot.
-    private static var inFlight: [String: (token: UUID, task: Task<RaceSnapshot, Error>)] = [:]
+    private static var inFlight: [String: (token: UUID, task: Task<RaceRefreshSnapshot, Error>)] = [:]
 
     /// Reads my steps, uploads my entry, fetches everyone's. No UI, no
     /// notification. A Health read that fails skips the upload and still
     /// fetches the others; a CloudKit failure throws, and the caller keeps
     /// what it showed before. A refresh asked for while one for the same race
     /// is running joins it (pull to refresh, coming to the front and the
-    /// Races list can overlap), so an entry is never saved twice at once.
+    /// Races list can overlap), so overlapping callers read and save once.
+    /// Not a lock: a refresh that timed out has freed its slot but may still
+    /// be saving when the next one starts.
     ///
     /// `fresh`: the caller just changed something (joined, created, left), so
     /// a refresh that started before the change won't do: wait for it to end,
@@ -85,7 +89,7 @@ enum RaceSync {
     /// The environment's deadline bounds the shared refresh itself, and the
     /// refresh frees its slot when it ends, timed out included: a hung call
     /// can't make every later refresh join it.
-    static func refresh(_ race: Race, env: RaceEnvironment, fresh: Bool = false) async throws -> RaceSnapshot {
+    static func refresh(_ race: Race, env: RaceEnvironment, fresh: Bool = false) async throws -> RaceRefreshSnapshot {
         let slot = key(race, env)
         if let running = inFlight[slot] {
             if !fresh { return try await running.task.value }
@@ -111,7 +115,7 @@ enum RaceSync {
         "\(ObjectIdentifier(env.service).hashValue)/\(race.recordName)"
     }
 
-    private static func refreshNow(_ race: Race, env: RaceEnvironment) async throws -> RaceSnapshot {
+    private static func refreshNow(_ race: Race, env: RaceEnvironment) async throws -> RaceRefreshSnapshot {
         let now = env.now()
         var tally: RaceTally?
         if env.service.joinedRaceNames.contains(race.recordName), now > race.startDate {
@@ -124,12 +128,12 @@ enum RaceSync {
         let entries = try await env.service.fetchEntries(for: race, now: now)
         let standings = RaceStandings.compute(race: race, entries: entries, now: now,
                                               isMine: env.service.isMine)
-        return RaceSnapshot(race: race, entries: entries, standings: standings, myTally: tally)
+        return RaceRefreshSnapshot(race: race, entries: entries, standings: standings, myTally: tally)
     }
 
     /// `work`, or `RaceSyncError.timedOut` after the environment's deadline.
     static func bounded<T>(_ env: RaceEnvironment, _ work: @escaping @MainActor () async throws -> T) async throws -> T {
-        guard let value = try await OptimisticVote.withDeadline(env.deadline, work) else {
+        guard let value = try await OptimisticVote.withDeadline(env.deadline, sleep: env.sleep, work) else {
             throw RaceSyncError.timedOut
         }
         return value

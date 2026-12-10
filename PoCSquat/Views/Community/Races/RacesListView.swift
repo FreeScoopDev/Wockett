@@ -28,12 +28,12 @@ struct RacesListView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: WktSpacing.betweenSections) {
                     if let notice {
-                        RaceNotice(symbol: .info, tint: .earthOrange, text: notice)
+                        RaceNoticeBanner(symbol: .info, tint: .earthOrange, text: notice)
                             .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("races.notice")
                     }
                     if let failure = model.failure {
-                        RaceNotice(symbol: .cloudError, tint: .earthOrange, text: failure)
+                        RaceNoticeBanner(symbol: .cloudError, tint: .earthOrange, text: failure)
                     }
                     if model.items.isEmpty {
                         if model.didLoad {

@@ -526,6 +526,61 @@ struct RaceModelsTests {
         #expect(after.entries.contains(where: h.service.isMine))
     }
 
+    /// Deadlines for `RaceEnvironment.sleep` that pass only when the test
+    /// says so, by the order they were started in.
+    private final class ManualDeadlines {
+        private(set) var started = 0
+        private var waiting: [(index: Int, cont: CheckedContinuation<Void, Never>)] = []
+        func sleep(_ duration: Duration) async throws {
+            let index = started
+            started += 1
+            await withCheckedContinuation { waiting.append((index, $0)) }
+        }
+        /// Every deadline started before the `count`th passes.
+        func pass(startedBefore count: Int) {
+            let due = waiting.filter { $0.index < count }
+            waiting.removeAll { $0.index < count }
+            due.forEach { $0.cont.resume() }
+        }
+    }
+
+    @Test("A fresh refresh that waited for the running one still applies its result", .timeLimit(.minutes(5)))
+    func aFreshRefreshIsNotTimedOutByItsWait() async throws {
+        let inner = InMemoryRaceRecordStore(account: "_me")
+        let gate = GatedEntries(inner)
+        let deadlines = ManualDeadlines()
+        let h = harness(store: inner, recordStore: gate)
+        var env = h.env
+        env.sleep = deadlines.sleep
+        let race = try othersRace(in: inner, startIn: -hour)
+        let model = RaceTrackModel(recordName: race.recordName, env: env, race: race)
+        gate.armed = true
+        let before = Task { @MainActor [env] in try await RaceSync.refresh(race, env: env) }
+        await gate.held()
+        _ = try await h.service.join(race, emoji: "🦊", now: now)
+        var started: CheckedContinuation<Void, Never>?
+        let mine = Task { @MainActor in
+            started?.resume()
+            await model.refresh(fresh: true)
+        }
+        await withCheckedContinuation { started = $0 }
+        // The running refresh ends; the fresh one then runs its own, held too.
+        gate.armed = true
+        gate.release()
+        _ = try await before.value
+        // Every deadline started so far began before the fresh refresh ran
+        // its own (whose deadline task is queued behind this test's turn).
+        let startedBeforeTheFreshOne = deadlines.started
+        await gate.held()
+        // Time passes: past every deadline that began while the first ran,
+        // inside the fresh refresh's own.
+        deadlines.pass(startedBefore: startedBeforeTheFreshOne)
+        gate.release()
+        await mine.value
+        #expect(model.failure == nil, "not timed out")
+        #expect(model.rows.contains { $0.isMine }, "the refresh after the join is applied")
+    }
+
     @Test("A hung refresh times out and frees its slot for the next", .timeLimit(.minutes(5)))
     func aHungRefreshDoesNotHoldItsSlot() async throws {
         let gate = GatedSteps()
