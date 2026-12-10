@@ -238,9 +238,9 @@ final class RaceTrackModel {
             let latest = try await RaceSync.refresh(race, env: env, fresh: fresh)
             apply(latest)
             failure = nil
-        } catch is CancellationError {
-            // Left the screen mid-refresh: not a failure; what's shown stays.
         } catch {
+            // No CancellationError case: leaving the screen cancels only this
+            // caller, and the shared refresh it awaits is its own task.
             failure = RaceWording.failure(error)
             if snapshot == nil, state == .loading { state = .failed(failure ?? RaceWording.fallback) }
         }
