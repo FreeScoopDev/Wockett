@@ -94,9 +94,24 @@ final class RaceSyncCoordinator {
 
     /// The sync running for each race, with a token so a finished sync
     /// clears only its own slot. A cancelled one no longer counts as running
-    /// (a hung Health read can't hold the race), and it neither uploads nor
-    /// pings when it does come back.
+    /// (a hung Health read can't hold the race), and from then on it neither
+    /// uploads, stores nor pings: every step after an await checks that its
+    /// token is still the race's and not cancelled (`isCurrent`).
     private var inFlight: [String: (token: UUID, task: Task<RaceSyncResult, Never>)] = [:]
+    /// Callers of `waitForSync`, by the token of the sync they wait on;
+    /// resumed when it ends or is cancelled.
+    private var waiters: [UUID: [UUID: CheckedContinuation<Void, Never>]] = [:]
+    /// For tests: called when a caller starts waiting in `waitForSync`.
+    var didStartWaiting: (String) -> Void = { _ in }
+    /// Races on screen now (track screen), counted so two screens of one
+    /// race don't cancel each other. Any sync of these stays quiet while the
+    /// app is active: standings stored, finishes marked, no ping.
+    private var lookingAt: [String: Int] = [:]
+    /// False once the app leaves the front (the app root sets it from its
+    /// scene phase). A screen still "on" in the background is not being
+    /// looked at, so its race pings again; back in front it is quiet again
+    /// without the screen having to reappear.
+    var sceneIsActive = true
     private var passRunning = false
     private var lastHealthKitPass: Date?
 
@@ -118,6 +133,24 @@ final class RaceSyncCoordinator {
                      clock: @escaping () -> Date = { Date() }) {
         self.init(service: service, steps: steps, notifications: notifications, defaults: defaults,
                   labelFor: { labels.label(for: $0) }, clock: clock)
+    }
+
+    // MARK: Looking
+
+    /// The track screen of `name` appeared.
+    func beginLooking(raceRecordName name: String) {
+        lookingAt[name, default: 0] += 1
+    }
+
+    /// The track screen of `name` went away.
+    func endLooking(raceRecordName name: String) {
+        guard let count = lookingAt[name] else { return }
+        lookingAt[name] = count > 1 ? count - 1 : nil
+    }
+
+    /// Whether the person is looking at `name` now (on screen, app in front).
+    func isLookedAt(raceRecordName name: String) -> Bool {
+        sceneIsActive && lookingAt[name] != nil
     }
 
     // MARK: Background
@@ -196,38 +229,74 @@ final class RaceSyncCoordinator {
     /// Syncs one race: for a joined race that has started, reads my steps,
     /// uploads my entry (steps, crossing moment, `syncedAt`), reads the
     /// field, compares with the standings last seen and pings. What screens
-    /// call (through `RaceSync.refresh`) for a foreground refresh.
-    ///
-    /// `quiet`: the person is looking at this race (its track screen asked),
-    /// so the standings are stored but no ping is raised for what changed;
-    /// the start and "ending soon" pings are still scheduled.
-    func syncRace(named name: String, now: Date? = nil, quiet: Bool = false) async -> RaceSyncResult {
+    /// call (through `RaceSync.refresh`) for a foreground refresh, and what
+    /// every pass calls. A race being looked at (`beginLooking`) gets no
+    /// ping for what changed, whoever asked; its standings are stored and
+    /// the start and "ending soon" pings still scheduled.
+    func syncRace(named name: String, now: Date? = nil) async -> RaceSyncResult {
         let now = now ?? clock()
         if let running = inFlight[name], !running.task.isCancelled { return .busy }
         let token = UUID()
         let task = Task { @MainActor [self] in
-            defer { if inFlight[name]?.token == token { inFlight[name] = nil } }
-            return await syncNow(name, now: now, quiet: quiet)
+            defer {
+                if inFlight[name]?.token == token { inFlight[name] = nil }
+                releaseWaiters(token)
+            }
+            return await syncNow(name, token: token, now: now)
         }
         inFlight[name] = (token, task)
         return await withTaskCancellationHandler {
             await task.value
         } onCancel: {
             task.cancel()
+            // Whoever waits on it goes on: a cancelled sync is not running.
+            Task { @MainActor [self] in releaseWaiters(token) }
         }
     }
 
     /// Waits for the sync of `name` running now, if there is one (a screen
-    /// that met `.busy` waits, then syncs again).
+    /// that met `.busy` waits, then syncs again). Returns as soon as that
+    /// sync ends or is cancelled, or the caller is.
     func waitForSync(named name: String) async {
-        guard let running = inFlight[name] else { return }
-        _ = await running.task.value
+        guard let running = inFlight[name], !running.task.isCancelled else { return }
+        let token = running.token
+        let id = UUID()
+        didStartWaiting(name)
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                if Task.isCancelled || running.task.isCancelled {
+                    cont.resume()
+                } else {
+                    waiters[token, default: [:]][id] = cont
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [self] in waiters[token]?.removeValue(forKey: id)?.resume() }
+        }
     }
 
-    private func syncNow(_ name: String, now: Date, quiet: Bool) async -> RaceSyncResult {
+    private func releaseWaiters(_ token: UUID) {
+        let waiting = waiters.removeValue(forKey: token) ?? [:]
+        waiting.values.forEach { $0.resume() }
+    }
+
+    /// Whether the sync holding `token` is still the race's own and not
+    /// cancelled: only then may it upload, store or ping.
+    private func isCurrent(_ name: String, _ token: UUID) -> Bool {
+        guard let running = inFlight[name] else { return false }
+        return running.token == token && !running.task.isCancelled
+    }
+
+    private func checkCurrent(_ name: String, _ token: UUID) throws {
+        if !isCurrent(name, token) { throw CancellationError() }
+    }
+
+    private func syncNow(_ name: String, token: UUID, now: Date) async -> RaceSyncResult {
         let joined = service.joinedRaceNames.contains(name)
         do {
-            guard let race = try await service.fetchRace(recordName: name) else {
+            let fetched = try await service.fetchRace(recordName: name)
+            try checkCurrent(name, token)
+            guard let race = fetched else {
                 if joined { finish(name, done: true) }
                 return .vanished
             }
@@ -255,11 +324,14 @@ final class RaceSyncCoordinator {
             } catch {
                 tally = nil
             }
-            // A pass past its time limit must not upload or ping later.
-            try Task.checkCancellation()
+            // A pass past its time limit, or a sync a newer one replaced,
+            // must not upload or ping later.
+            try checkCurrent(name, token)
             if let tally {
-                guard try await service.updateMyEntry(in: race, steps: tally.steps, finishedAt: tally.finishedAt,
-                                                      syncedAt: now, now: now) != nil else {
+                let updated = try await service.updateMyEntry(in: race, steps: tally.steps,
+                                                              finishedAt: tally.finishedAt, syncedAt: now, now: now)
+                try checkCurrent(name, token)
+                guard updated != nil else {
                     // Left on another phone, or the entry was deleted: the
                     // service has already forgotten the join.
                     finish(name, done: false)
@@ -269,12 +341,13 @@ final class RaceSyncCoordinator {
             let entries = try await service.fetchEntries(for: race, now: now)
             var result = view(race, entries, now: now)
             result.myTally = tally
-            try Task.checkCancellation()
-            await record(result, info: info, myStepsRead: tally != nil, quiet: quiet, now: now)
+            try checkCurrent(name, token)
+            await record(result, info: info, myStepsRead: tally != nil, token: token, now: now)
             return tally == nil ? .stepsUnreadable(result) : .synced(result)
         } catch {
             // Offline, or CloudKit or Health failed: keep what was seen last.
-            if joined, let info = memory.record(name)?.info {
+            // A cancelled or replaced sync writes nothing.
+            if joined, isCurrent(name, token), let info = memory.record(name)?.info {
                 memory.update(name, info: info) { $0.lastAttempt = now }
             }
             return .failed(error)
@@ -287,8 +360,11 @@ final class RaceSyncCoordinator {
                                                       isMine: service.isMine))
     }
 
-    /// Compares with the last standings, pings, stores the new ones, and
-    /// lets the race go once its result is final.
+    /// Compares with the last standings, stores the new ones, pings, and
+    /// lets the race go once its result is final. The decision and the
+    /// store happen together, before any await, so a sync running after this
+    /// one compares with what this one saw (never a second ping for it);
+    /// after each await it goes on only while it is still the race's sync.
     ///
     /// `myStepsRead` false (Health unreadable, nothing uploaded): my row in
     /// the cloud is stale and my real total is usually higher, so places
@@ -297,10 +373,12 @@ final class RaceSyncCoordinator {
     /// started), so a real pass pings at the next sync that reads my steps. Phase, finishers and the final
     /// state are stored and their pings still fire.
     ///
-    /// `quiet`: stored as usual, but no ping (the person is looking at it).
-    private func record(_ result: RaceSyncView, info: RaceSyncInfo, myStepsRead: Bool, quiet: Bool,
+    /// Looked at (`isLookedAt`): stored as usual, but no ping.
+    private func record(_ result: RaceSyncView, info: RaceSyncInfo, myStepsRead: Bool, token: UUID,
                         now: Date) async {
         let name = result.race.recordName
+        guard isCurrent(name, token) else { return }
+        let quiet = isLookedAt(raceRecordName: name)
         let stored = memory.record(name)
         var current = RaceSnapshot(result.standings)
         if !myStepsRead && !current.isFinal {
@@ -313,15 +391,16 @@ final class RaceSyncCoordinator {
         let names = Dictionary(result.entries.map { entry in
             (RaceSnapshot.key(of: entry), displayName(entry))
         }, uniquingKeysWith: { first, _ in first })
-        for ping in pings {
-            let message = RacePingCopy.message(for: ping, info: info, names: names)
-            await notifications.schedule(.race(ping.notice, name), title: message.title, body: message.body,
-                                         trigger: nil, userInfo: [RaceNotifications.raceRecordNameKey: name])
-        }
         let passed = pings.contains { $0.notice == .passed }
         memory.update(name, info: info) { record in
             record.snapshot = current
             if passed { record.lastPassedPing = now }
+        }
+        for ping in pings {
+            let message = RacePingCopy.message(for: ping, info: info, names: names)
+            await notifications.schedule(.race(ping.notice, name), title: message.title, body: message.body,
+                                         trigger: nil, userInfo: [RaceNotifications.raceRecordNameKey: name])
+            guard isCurrent(name, token) else { return }
         }
         if current.isFinal {
             finish(name, done: true)

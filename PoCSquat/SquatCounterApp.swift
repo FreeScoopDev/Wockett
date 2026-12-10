@@ -237,6 +237,9 @@ struct SquatCounterApp: App {
             // comes to the front, since a running app gets no launch.
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { handleWalkIntent() }
+                // A race screen left up in the background is not being looked
+                // at: its race pings again until the app is back in front.
+                RaceEnvironment.live.coordinator.sceneIsActive = phase == .active
             }
             .modelContainer(container)
             .task {

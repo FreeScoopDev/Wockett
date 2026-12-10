@@ -18,8 +18,14 @@
   calls `RaceSyncCoordinator.syncRace`, so a foreground refresh uploads,
   stores the standings and decides pings by the same rules as a background
   wake, and the next wake doesn't ping again for what the screen already
-  showed. A refresh of the race open on the track screen is quiet: it stores
-  the standings but raises no ping for a change the person is looking at. A
-  cancelled coordinator sync no longer holds its race, so a hung Health read
-  can't block later refreshes; a screen meeting a background sync of the
-  same race waits for it and then syncs again.
+  showed. While a race's track screen is up (and the app in front), every
+  sync of that race is quiet, whoever started it (the list, coming to the
+  front, a Health wake): it stores the standings and marks finishes but
+  raises no ping for a change the person is looking at. A per-call flag
+  could not do that, because the track's refresh joins one the list already
+  started. A cancelled coordinator sync no longer holds its race, so a hung
+  Health read can't block later refreshes, and it no longer uploads, stores
+  or pings when it comes back late (a newer save could have been overwritten
+  by an older one, or a stale pass pinged); a screen meeting a background
+  sync of the same race waits for it (or its cancellation) and then syncs
+  again.

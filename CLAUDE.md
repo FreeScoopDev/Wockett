@@ -347,9 +347,14 @@ way unless there's a strong reason; adding the first one is a real decision.
   (`RaceSync.swift`; `.live` in the app). **There is one sync path:**
   `RaceSync.refresh(_:env:)` is the screens' wrapper (one in-flight refresh
   per race, `fresh`, the 20 s bound, results as `RaceRefreshSnapshot`)
-  around `env.coordinator.syncRace(named:quiet:)`; never add a second
-  upload or fetch path. The track screen's refresh is `looking`/quiet:
-  standings stored, no ping for what the person is looking at. The Debug
+  around `env.coordinator.syncRace(named:)`; never add a second
+  upload or fetch path. No ping for what the person is looking at: the
+  track screen calls `beginLooking`/`endLooking` on appear/disappear
+  (counted), and while the app is active (`sceneIsActive`, set by the app
+  root's scene phase) every sync of that race, whoever started it, stores
+  the standings without pinging. Never a per-call flag: refreshes join. A
+  sync checks its token after every await (`isCurrent`), so a cancelled or
+  replaced one never uploads, stores or pings. The Debug
   seed and tests give the environment its own coordinator on a
   notification center that delivers nothing (or records). Links are `RaceLink`
   (`/r/?id=`, same rule as `ChallengeLink`) through `RaceLinkInbox`, handled

@@ -104,7 +104,8 @@ struct CommunityDataDeletionTests {
                         requested: @escaping (String) -> Void = { _ in },
                         racePlan: @escaping (Race) async -> RaceDeletion.Plan? = { _ in .cancel },
                         raceRequested: @escaping (String, Int) -> Void = { _, _ in },
-                        nameDeleted: @escaping () -> Void = {}) -> CommunityDataDeletionRun {
+                        nameDeleted: @escaping () -> Void = {},
+                        raceSync: RaceSyncCoordinator? = nil) -> CommunityDataDeletionRun {
         CommunityDataDeletionRun(
             store: store, defaults: d,
             moderation: CommunityModerationStore(defaults: d, myAccount: { "_me" }, notifications: NotificationCenter()),
@@ -112,7 +113,17 @@ struct CommunityDataDeletionTests {
             request: { c, _ in requested(c.id.recordName); return .sent },
             racePlan: racePlan,
             raceRequest: { r, others in raceRequested(r.recordName, others); return .sent },
+            // Never the app's shared coordinator: its own, on a fake center and these defaults.
+            raceSync: raceSync ?? raceCoordinator(d),
             nameDeleted: nameDeleted)
+    }
+
+    /// A race coordinator on a notification center that records, and `d`.
+    private func raceCoordinator(_ d: UserDefaults,
+                                 center: FakeNotificationCenter = FakeNotificationCenter(status: .provisional))
+        -> RaceSyncCoordinator {
+        RaceSyncCoordinator(service: RaceService.shared, steps: NoSteps(),
+                            notifications: NotificationService(center: center, defaults: d), defaults: d)
     }
 
     /// A valid Race record named `name`.
@@ -292,17 +303,13 @@ struct CommunityDataDeletionTests {
     func forgetsRacePingsAndStandings() async throws {
         let d = defaults()
         let center = FakeNotificationCenter(status: .provisional)
-        let coordinator = RaceSyncCoordinator(service: RaceService.shared, steps: NoSteps(),
-                                              notifications: NotificationService(center: center, defaults: d),
-                                              defaults: d)
+        let coordinator = raceCoordinator(d, center: center)
         let race = try #require(Race(record: raceRecord("joined"), creator: CKRecord.ID(recordName: "_me")))
         await coordinator.didJoin(race)
         coordinator.settings.setMuted(true, raceRecordName: "joined")
         #expect(center.added.contains { $0.identifier == NotificationKind.race(.start, "joined").identifier })
         let mark = center.removedPending.count
-        var run = runner(FakeStore(), d)
-        run.raceSync = coordinator
-        _ = await run.run()
+        _ = await runner(FakeStore(), d, raceSync: coordinator).run()
         let removed = center.removedPending.dropFirst(mark).flatMap { $0 }
         #expect(removed.contains(NotificationKind.race(.start, "joined").identifier))
         #expect(removed.contains(NotificationKind.race(.endingSoon, "joined").identifier))

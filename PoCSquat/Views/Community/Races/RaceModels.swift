@@ -228,8 +228,8 @@ final class RaceTrackModel {
     }
 
     /// Reads my steps, uploads them, fetches the others. A failure keeps the
-    /// standings already shown and says so in one line. The person is looking
-    /// at this race, so the sync raises no ping for what it finds. `fresh` after a
+    /// standings already shown and says so in one line. While the screen is
+    /// up (`appeared`) no sync of this race pings. `fresh` after a
     /// change of this phone's (`RaceSync.refresh`): never a refresh that
     /// started before it. Not bounded again here: the refresh it waits for
     /// and its own each have the deadline, and one bound around both would
@@ -237,7 +237,7 @@ final class RaceTrackModel {
     func refresh(fresh: Bool = false) async {
         guard let race else { return }
         do {
-            let latest = try await RaceSync.refresh(race, env: env, fresh: fresh, looking: true)
+            let latest = try await RaceSync.refresh(race, env: env, fresh: fresh)
             apply(latest)
             failure = nil
         } catch RaceSyncError.vanished {
@@ -256,6 +256,17 @@ final class RaceTrackModel {
         state = isJoined || hasOwnEntry ? .racing : .joining
         // A final, left or vanished race loses its mute in the coordinator.
         isMuted = env.coordinator.isMuted(raceRecordName: recordName)
+    }
+
+    /// The track screen is on screen: no sync of this race pings (any
+    /// caller: the list, a background wake, coming to the front).
+    func appeared() {
+        env.coordinator.beginLooking(raceRecordName: recordName)
+    }
+
+    /// The track screen went away: its race pings again.
+    func disappeared() {
+        env.coordinator.endLooking(raceRecordName: recordName)
     }
 
     /// The track screen's "Mute updates for this race" / "Unmute".

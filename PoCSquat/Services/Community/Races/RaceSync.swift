@@ -91,8 +91,8 @@ enum RaceSync {
     private static var inFlight: [String: (token: UUID, task: Task<RaceRefreshSnapshot, Error>)] = [:]
 
     /// Reads my steps, uploads my entry, fetches everyone's, through the
-    /// coordinator (which stores the standings and decides pings; with
-    /// `looking`, the person has this race open, so it raises none). A Health
+    /// coordinator (which stores the standings and decides pings; none for a
+    /// race whose track screen is open, see `beginLooking`). A Health
     /// read that fails skips the upload and still fetches the others; a
     /// CloudKit failure throws, and the caller keeps what it showed before; a
     /// race that is gone throws `RaceSyncError.vanished`. A refresh asked for while one for the same race
@@ -108,13 +108,12 @@ enum RaceSync {
     /// The environment's deadline bounds the shared refresh itself, and the
     /// refresh frees its slot when it ends, timed out included: a hung call
     /// can't make every later refresh join it.
-    static func refresh(_ race: Race, env: RaceEnvironment, fresh: Bool = false,
-                        looking: Bool = false) async throws -> RaceRefreshSnapshot {
-        try await refresh(named: race.recordName, env: env, fresh: fresh, looking: looking)
+    static func refresh(_ race: Race, env: RaceEnvironment, fresh: Bool = false) async throws -> RaceRefreshSnapshot {
+        try await refresh(named: race.recordName, env: env, fresh: fresh)
     }
 
-    static func refresh(named name: String, env: RaceEnvironment, fresh: Bool = false,
-                        looking: Bool = false) async throws -> RaceRefreshSnapshot {
+    static func refresh(named name: String, env: RaceEnvironment, fresh: Bool = false) async throws
+        -> RaceRefreshSnapshot {
         let slot = key(name, env)
         if let running = inFlight[slot] {
             if !fresh { return try await running.task.value }
@@ -125,7 +124,7 @@ enum RaceSync {
         let token = UUID()
         let task = Task { @MainActor in
             defer { if inFlight[slot]?.token == token { inFlight[slot] = nil } }
-            return try await bounded(env) { try await refreshNow(name, env: env, looking: looking) }
+            return try await bounded(env) { try await refreshNow(name, env: env) }
         }
         inFlight[slot] = (token, task)
         return try await task.value
@@ -144,11 +143,11 @@ enum RaceSync {
     /// same race already running is waited for, then a new one runs (it may
     /// have started before the caller's change). A race this account is no
     /// longer in (left on another phone) is read again as a visitor.
-    private static func refreshNow(_ name: String, env: RaceEnvironment, looking: Bool) async throws
+    private static func refreshNow(_ name: String, env: RaceEnvironment) async throws
         -> RaceRefreshSnapshot {
         let now = env.now()
         for _ in 0..<3 {
-            switch await env.coordinator.syncRace(named: name, now: now, quiet: looking) {
+            switch await env.coordinator.syncRace(named: name, now: now) {
             case .synced(let view), .stepsUnreadable(let view), .upcoming(let view), .notJoined(let view):
                 return RaceRefreshSnapshot(view)
             case .vanished:

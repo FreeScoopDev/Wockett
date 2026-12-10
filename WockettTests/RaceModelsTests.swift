@@ -486,6 +486,8 @@ struct RaceModelsTests {
     private final class GatedEntries: RaceRecordStore {
         let inner: InMemoryRaceRecordStore
         var armed = false
+        /// Run by the held reader itself as it resumes (once).
+        var afterHold: (() -> Void)?
         private var waiting: CheckedContinuation<Void, Never>?
         private var heldWaiter: CheckedContinuation<Void, Never>?
         init(_ inner: InMemoryRaceRecordStore) { self.inner = inner }
@@ -498,6 +500,9 @@ struct RaceModelsTests {
                     heldWaiter?.resume()
                     heldWaiter = nil
                 }
+                let after = afterHold
+                afterHold = nil
+                after?()
             }
             return read
         }
@@ -539,20 +544,22 @@ struct RaceModelsTests {
         #expect(after.entries.contains(where: h.service.isMine))
     }
 
-    /// Deadlines for `RaceEnvironment.sleep` that pass only when the test
-    /// says so, by the order they were started in.
+    /// A virtual clock for `RaceEnvironment.sleep`: each sleep is due at the
+    /// virtual time it began plus its duration, and only `advance(to:)`
+    /// moves the time. No wall clock and no reliance on which sleep began
+    /// first: a deadline that begins later is due later.
     private final class ManualDeadlines {
-        private(set) var started = 0
-        private var waiting: [(index: Int, cont: CheckedContinuation<Void, Never>)] = []
+        private(set) var now: Duration = .zero
+        private var sleeping: [(due: Duration, cont: CheckedContinuation<Void, Never>)] = []
         func sleep(_ duration: Duration) async throws {
-            let index = started
-            started += 1
-            await withCheckedContinuation { waiting.append((index, $0)) }
+            let due = now + duration
+            await withCheckedContinuation { sleeping.append((due, $0)) }
         }
-        /// Every deadline started before the `count`th passes.
-        func pass(startedBefore count: Int) {
-            let due = waiting.filter { $0.index < count }
-            waiting.removeAll { $0.index < count }
+        /// Moves the time to `time`; every sleep due by then ends.
+        func advance(to time: Duration) {
+            now = time
+            let due = sleeping.filter { $0.due <= time }
+            sleeping.removeAll { $0.due <= time }
             due.forEach { $0.cont.resume() }
         }
     }
@@ -565,11 +572,17 @@ struct RaceModelsTests {
         let h = harness(store: inner, recordStore: gate)
         var env = h.env
         env.sleep = deadlines.sleep
+        env.deadline = .seconds(20)
         let race = try othersRace(in: inner, startIn: -hour)
         let model = RaceTrackModel(recordName: race.recordName, env: env, race: race)
+        // t = 0: a refresh starts and is held in its read.
         gate.armed = true
         let before = Task { @MainActor [env] in try await RaceSync.refresh(race, env: env) }
         await gate.held()
+        // t = 5: the join, then the joiner's fresh refresh, which must wait
+        // for the running one. A bound begun now (around the wait plus the
+        // work, or around the whole screen refresh) is due at 25.
+        deadlines.advance(to: .seconds(5))
         _ = try await h.service.join(race, emoji: "🦊", now: now)
         var started: CheckedContinuation<Void, Never>?
         let mine = Task { @MainActor in
@@ -577,23 +590,22 @@ struct RaceModelsTests {
             await model.refresh(fresh: true)
         }
         await withCheckedContinuation { started = $0 }
-        // The running refresh ends; the fresh one then runs its own, held too.
+        // t = 15: the running refresh's read comes back. The clock moves in
+        // that reader as it resumes, after everything the fresh call set off.
+        gate.afterHold = { deadlines.advance(to: .seconds(15)) }
         gate.armed = true
         gate.release()
         _ = try await before.value
+        // The fresh refresh's own read, held: its own bound began at 15 or
+        // later (it cannot exist before the wait ended), so it is due at 35
+        // or later, whichever order the deadlines began in.
         await gate.held()
-        // The fresh refresh is held in its own read now, so its own deadline
-        // is the last one started (its sleeper is queued ahead of its work).
-        // Every one before it began while the first ran or while it waited
-        // (an outer bound around the wait would be one of them).
-        try #require(deadlines.started >= 2)
-        let startedBeforeTheFreshOne = deadlines.started - 1
-        // Time passes: past every deadline that began before the fresh
-        // refresh's own, inside that one.
-        deadlines.pass(startedBefore: startedBeforeTheFreshOne)
+        #expect(deadlines.now == .seconds(15))
+        // t = 30: 15 s into its own work, 25 s since it was asked for.
+        deadlines.advance(to: .seconds(30))
         gate.release()
         await mine.value
-        #expect(model.failure == nil, "not timed out")
+        #expect(model.failure == nil, "not timed out by a bound that included the wait")
         #expect(model.rows.contains { $0.isMine }, "the refresh after the join is applied")
     }
 
@@ -731,29 +743,198 @@ struct RaceModelsTests {
         #expect(model.snapshot?.myTally?.steps == 5_000)
     }
 
-    @Test func noPingForAChangeOnTheOpenTrackButTheListPings() async throws {
+    @Test func noPingForARaceOnScreenWhoeverSyncsItUntilTheScreenGoes() async throws {
         let h = harness(steps: 5_000)
         let race = try othersRace(in: h.store, startIn: -hour, racers: 0)
         setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 1_000)
         let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        model.appeared()
         await model.load()
         #expect(await model.join(emoji: "🦊"))
 
-        // Sam passes me while I'm looking at the race: stored, no ping.
+        // Sam passes me while the race is on screen; the Races list (not the
+        // track) syncs it: stored, no ping.
         setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 9_000)
-        await model.refresh()
-        #expect(model.rows.first?.isMine == false, "the screen shows the pass")
+        await RacesListModel(env: h.env).load()
         #expect(pings(h, .passed, race.recordName).isEmpty)
         let stored = try #require(h.coordinator.memory.record(race.recordName)?.snapshot)
-        #expect(stored.places[stored.myKey ?? ""] == 2)
+        #expect(stored.places[stored.myKey ?? ""] == 2, "the standings are still stored")
 
-        // Back ahead, then passed again while only the Races list refreshes.
+        // A second screen of the same race goes away: the first is still up.
+        model.appeared()
+        model.disappeared()
         setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 2_000)
-        await model.refresh()
+        await RacesListModel(env: h.env).load()
         setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 9_500)
-        let list = RacesListModel(env: h.env)
-        await list.load()
+        await RacesListModel(env: h.env).load()
+        #expect(pings(h, .passed, race.recordName).isEmpty)
+
+        // The screen goes: back ahead, then a new pass pings.
+        model.disappeared()
+        setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 2_000)
+        await RacesListModel(env: h.env).load()
+        setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 9_800)
+        await RacesListModel(env: h.env).load()
         #expect(pings(h, .passed, race.recordName).count == 1)
+    }
+
+    @Test func aRaceScreenLeftUpInTheBackgroundPingsAgain() async throws {
+        let h = harness(steps: 5_000)
+        let race = try othersRace(in: h.store, startIn: -hour, racers: 0)
+        setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 1_000)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        model.appeared()
+        await model.load()
+        #expect(await model.join(emoji: "🦊"))
+        // The app goes to the background with the track still up; a
+        // background wake finds Sam ahead of me.
+        h.coordinator.sceneIsActive = false
+        setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 9_000)
+        _ = await h.coordinator.syncAll(trigger: .refreshTask)
+        #expect(pings(h, .passed, race.recordName).count == 1)
+        // Back in front, the same screen up: quiet again (past the 3-hour limit).
+        h.coordinator.sceneIsActive = true
+        let later = now.addingTimeInterval(4 * hour)
+        setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 2_000)
+        _ = await h.coordinator.syncRace(named: race.recordName, now: later)
+        setRacer(h.store, race, account: "_sam", name: "CalmHeron31", steps: 9_900)
+        _ = await h.coordinator.syncRace(named: race.recordName, now: later)
+        #expect(pings(h, .passed, race.recordName).count == 1)
+    }
+
+    // MARK: Busy, cancelled and replaced syncs
+
+    @Test("A screen meeting a running sync waits for it, then syncs again", .timeLimit(.minutes(5)))
+    func busyThenWaitThenSyncAgain() async throws {
+        let gate = GatedSteps()
+        let h = harness(stepSource: gate)
+        let race = try othersRace(in: h.store, startIn: -hour)
+        _ = try await h.service.join(race, emoji: "🦊", now: now)
+        var saves = 0
+        h.store.saveFailure = { _ in saves += 1; return nil }
+        let background = Task { @MainActor in await h.coordinator.syncRace(named: race.recordName) }
+        await gate.held()
+        gate.gated = false
+        // The screen's refresh meets it (.busy) and waits.
+        var waiting: CheckedContinuation<Void, Never>?
+        h.coordinator.didStartWaiting = { _ in waiting?.resume(); waiting = nil }
+        let screen = Task { @MainActor in try await RaceSync.refresh(race, env: h.env) }
+        await withCheckedContinuation { waiting = $0 }
+        gate.release()
+        guard case .synced = await background.value else { Issue.record("the background sync finished"); return }
+        let shown = try await screen.value
+        #expect(shown.myTally?.steps == 900)
+        #expect(gate.reads == 2, "the screen ran its own sync after the wait")
+        #expect(saves == 2)
+    }
+
+    @Test("A cancelled sync is not busy, frees its waiters, and never saves late", .timeLimit(.minutes(5)))
+    func aCancelledSyncSavesNothingLate() async throws {
+        let gate = GatedSteps()
+        let h = harness(stepSource: gate)
+        let race = try othersRace(in: h.store, startIn: -hour)
+        _ = try await h.service.join(race, emoji: "🦊", now: now)
+        var saved: [Date] = []
+        h.store.saveFailure = { record in
+            if let at = record["syncedAt"] as? Date { saved.append(at) }
+            return nil
+        }
+        let old = Task { @MainActor in await h.coordinator.syncRace(named: race.recordName, now: now) }
+        await gate.held()
+        // Someone waits on it; then it is cancelled (a pass past its time
+        // limit) while its Health read hangs.
+        var waiting: CheckedContinuation<Void, Never>?
+        h.coordinator.didStartWaiting = { _ in waiting?.resume(); waiting = nil }
+        let waiter = Task { @MainActor in await h.coordinator.waitForSync(named: race.recordName) }
+        await withCheckedContinuation { waiting = $0 }
+        old.cancel()
+        await waiter.value
+        // Not busy: a new sync runs and saves.
+        gate.gated = false
+        let newer = now.addingTimeInterval(60)
+        guard case .synced = await h.coordinator.syncRace(named: race.recordName, now: newer) else {
+            Issue.record("the new sync ran"); return
+        }
+        // The old read comes back late: it saves nothing over the newer one.
+        gate.release()
+        guard case .failed(let error) = await old.value, error is CancellationError else {
+            Issue.record("the cancelled sync reports its cancellation"); return
+        }
+        #expect(saved == [newer])
+        #expect(h.coordinator.memory.record(race.recordName)?.lastAttempt == newer)
+    }
+
+    @Test("A cancelled sync's late standings are dropped: no stale ping", .timeLimit(.minutes(5)))
+    func aCancelledSyncsLateStandingsAreDropped() async throws {
+        let inner = InMemoryRaceRecordStore(account: "_me")
+        let gate = GatedEntries(inner)
+        let h = harness(steps: 5_000, store: inner, recordStore: gate)
+        let race = try othersRace(in: inner, startIn: -hour, racers: 0)
+        setRacer(inner, race, account: "_sam", name: "CalmHeron31", steps: 1_000)
+        _ = try await h.service.join(race, emoji: "🦊", now: now)
+        _ = await h.coordinator.syncRace(named: race.recordName)   // first sync: I lead
+        // Sam passes me; a sync reads that and is held, then cancelled.
+        setRacer(inner, race, account: "_sam", name: "CalmHeron31", steps: 9_000)
+        gate.armed = true
+        let old = Task { @MainActor in await h.coordinator.syncRace(named: race.recordName) }
+        await gate.held()
+        old.cancel()
+        // Sam drops back; a new sync sees me ahead: nothing to ping.
+        setRacer(inner, race, account: "_sam", name: "CalmHeron31", steps: 2_000)
+        guard case .synced = await h.coordinator.syncRace(named: race.recordName) else {
+            Issue.record("the new sync ran"); return
+        }
+        // The old read (Sam ahead) comes back: dropped, no ping, the newer
+        // standings stay.
+        gate.release()
+        _ = await old.value
+        #expect(pings(h, .passed, race.recordName).isEmpty)
+        let stored = try #require(h.coordinator.memory.record(race.recordName)?.snapshot)
+        #expect(stored.places[stored.myKey ?? ""] == 1)
+    }
+
+    /// The real service, except that every upload finds this account out of
+    /// the race while the phone still remembers it (`.notRacing` each time).
+    private final class AlwaysOut: RaceServicing {
+        let inner: RaceService
+        let name: String
+        var updates = 0
+        init(_ inner: RaceService, name: String) { self.inner = inner; self.name = name }
+        func createRace(_ draft: RaceDraft, racerEmoji: String, calendar: Calendar, now: Date)
+            async throws -> (race: Race, entry: RaceEntry) {
+            try await inner.createRace(draft, racerEmoji: racerEmoji, calendar: calendar, now: now)
+        }
+        func fetchRace(recordName: String) async throws -> Race? { try await inner.fetchRace(recordName: recordName) }
+        func fetchEntries(for race: Race, now: Date) async throws -> [RaceEntry] {
+            try await inner.fetchEntries(for: race, now: now)
+        }
+        func join(_ race: Race, emoji: String, now: Date) async throws -> RaceEntry {
+            try await inner.join(race, emoji: emoji, now: now)
+        }
+        func updateMyEntry(in race: Race, steps: Int, finishedAt: Date?, syncedAt: Date, now: Date)
+            async throws -> RaceEntry? {
+            updates += 1
+            return nil
+        }
+        func leave(_ race: Race, now: Date) async throws { try await inner.leave(race, now: now) }
+        var joinedRaceNames: Set<String> { inner.joinedRaceNames.union([name]) }
+        func restoreJoins() async throws { try await inner.restoreJoins() }
+        func isMine(_ entry: RaceEntry) -> Bool { inner.isMine(entry) }
+        func deleteRace(_ race: Race, now: Date) async throws { try await inner.deleteRace(race, now: now) }
+        func forgetJoin(raceRecordName: String) { inner.forgetJoin(raceRecordName: raceRecordName) }
+    }
+
+    @Test func aScreenRefreshTriesThreeTimesThenSaysItTookTooLong() async throws {
+        let h = harness(steps: 500)
+        let race = try othersRace(in: h.store, startIn: -hour)
+        let out = AlwaysOut(h.service, name: race.recordName)
+        var env = h.env
+        env.coordinator = RaceSyncCoordinator(service: out, steps: Steps(count: 500),
+                                              notifications: NotificationService(center: h.center,
+                                                                                 defaults: Self.freshDefaults()),
+                                              defaults: Self.freshDefaults())
+        await #expect(throws: RaceSyncError.timedOut) { try await RaceSync.refresh(race, env: env) }
+        #expect(out.updates == 3)
     }
 
     @Test func aPingUsesTheLabelButNeverForAHiddenRacer() async throws {

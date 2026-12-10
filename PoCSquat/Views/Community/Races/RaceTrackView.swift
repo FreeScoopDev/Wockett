@@ -49,6 +49,8 @@ struct RaceTrackView: View {
                 model.hideRacer(reported.recordID)
             }
         }
+        .onAppear { model.appeared() }
+        .onDisappear { model.disappeared() }
         .task { await model.load() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.refresh() } }
