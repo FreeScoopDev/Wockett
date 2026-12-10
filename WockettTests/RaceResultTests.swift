@@ -425,50 +425,23 @@ struct RaceResultTests {
 
     @Test func shareImageRendersAtTheFixedSizeOnTheCardColour() throws {
         let (card, _) = try secondPlaceCard()
-        let image = try #require(RaceShareCard.image(card))
+        let image = try #require(ShareImageTestSupport.render { RaceShareCard.image(card) })
         #expect(image.size == RaceShareCard.size)
         #expect(image.scale == RaceShareCard.renderScale)
         let cg = try #require(image.cgImage)
         #expect(cg.width == 1_080 && cg.height == 1_440)
-        #expect(distinctColours(cg) > 2, "a blank or single-colour image is not a card")
+        #expect(ShareImageTestSupport.distinctColours(cg) > 2, "a blank or single-colour image is not a card")
 
         // In the 22 pt left padding, low on the card, beside the tiles: the
         // dark earthCard (the glow has faded out there).
         let dark = UIColor(Color.earthCard).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         #expect(dark.getRed(&r, green: &g, blue: &b, alpha: &a), "fixture")
-        let pixel = try #require(rgb(cg, x: Int(11 * RaceShareCard.renderScale), y: cg.height * 7 / 8))
+        let pixel = try #require(ShareImageTestSupport.rgb(cg, x: Int(11 * RaceShareCard.renderScale), y: cg.height * 7 / 8))
         let tolerance = 3.0 / 255
         #expect(abs(pixel.r - Double(r)) <= tolerance && abs(pixel.g - Double(g)) <= tolerance
                 && abs(pixel.b - Double(b)) <= tolerance,
                 "background \(pixel) is the dark earthCard (\(r), \(g), \(b))")
-    }
-
-    /// One pixel's colour, 0...1, in device RGB.
-    private func rgb(_ image: CGImage, x: Int, y: Int) -> (r: Double, g: Double, b: Double)? {
-        var px = [UInt8](repeating: 0, count: 4)
-        guard let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                                  space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        ctx.draw(image, in: CGRect(x: -x, y: -(image.height - 1 - y), width: image.width, height: image.height))
-        return (Double(px[0]) / 255, Double(px[1]) / 255, Double(px[2]) / 255)
-    }
-
-    private func distinctColours(_ image: CGImage) -> Int {
-        let w = image.width, h = image.height
-        var pixels = [UInt8](repeating: 0, count: w * h * 4)
-        guard let ctx = CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                                  space: CGColorSpaceCreateDeviceRGB(),
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0 }
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        var seen = Set<UInt32>()
-        for y in stride(from: 0, to: h, by: 8) {
-            for x in stride(from: 0, to: w, by: 8) {
-                let i = (y * w + x) * 4
-                seen.insert(UInt32(pixels[i]) << 16 | UInt32(pixels[i + 1]) << 8 | UInt32(pixels[i + 2]))
-            }
-        }
-        return seen.count
     }
 
     // MARK: Finish moment
