@@ -317,5 +317,6 @@ nonisolated enum WatchGlanceStore {
     static func receive(_ snapshot: WatchGlanceSnapshot?) {
         guard let snapshot, WatchGlanceStorage.save(snapshot, to: AppGroup.defaults) else { return }
         WidgetCenter.shared.reloadAllTimelines()
+        Task { @MainActor in WatchRaceModel.shared.reload() }
     }
 }

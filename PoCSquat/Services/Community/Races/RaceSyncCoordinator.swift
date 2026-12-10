@@ -87,6 +87,8 @@ final class RaceSyncCoordinator {
     // (`labelFor: { RaceLabels.shared.label(for: $0) }` or its equivalent).
     /// A racer's private label on this phone, by account.
     var labelFor: (String) -> String?
+    /// Told of every race view built and every race let go (nil), with `now`: the watch's race (R7).
+    var onRaceView: ((String, RaceSyncView?, Date) -> Void)?
     private let clock: () -> Date
 
     private var inFlight: Set<String> = []
@@ -244,9 +246,11 @@ final class RaceSyncCoordinator {
     }
 
     private func view(_ race: Race, _ entries: [RaceEntry], now: Date) -> RaceSyncView {
-        RaceSyncView(race: race, entries: entries,
-                     standings: RaceStandings.compute(race: race, entries: entries, now: now,
-                                                      isMine: service.isMine))
+        let view = RaceSyncView(race: race, entries: entries,
+                                standings: RaceStandings.compute(race: race, entries: entries, now: now,
+                                                                 isMine: service.isMine))
+        onRaceView?(race.recordName, view, now)
+        return view
     }
 
     /// Compares with the last standings, pings, stores the new ones, and
@@ -389,6 +393,7 @@ final class RaceSyncCoordinator {
     /// pings, standings and mute go. `done` keeps a joined race from being
     /// synced again, which is what makes "result final" ping once.
     private func finish(_ name: String, done: Bool) {
+        onRaceView?(name, nil, clock())
         cancelScheduled(name)
         memory.forget(name)
         settings.setMuted(false, raceRecordName: name)

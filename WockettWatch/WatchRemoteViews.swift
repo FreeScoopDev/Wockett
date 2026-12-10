@@ -25,6 +25,7 @@ struct WatchRootView: View {
 /// The four activities and Start.
 struct WatchIdleView: View {
     @Bindable var model: WatchSessionModel
+    private let races = WatchRaceModel.shared
 
     var body: some View {
         let starting = model.display.screen == .starting
@@ -63,7 +64,16 @@ struct WatchIdleView: View {
                     .tint(.earthGreenFill)
                     .disabled(starting || !model.controlsEnabled)
                     .accessibilityIdentifier("watch.start")
+
+                    // Races (feat/races-watch): read-only, below the remote.
+                    if let race = races.race {
+                        WatchRaceRow(race: race)
+                            .id(Self.raceID)
+                    }
                 }
+            }
+            .onChange(of: races.openRequests) { _, _ in
+                withAnimation { proxy.scrollTo(Self.raceID, anchor: .top) }
             }
             // Start is at the bottom; a refusal scrolls up to say why.
             .onChange(of: model.display.needsPhone || model.display.notStarted || model.notice == .noReply) { _, refused in
@@ -74,6 +84,7 @@ struct WatchIdleView: View {
     }
 
     private static let noticeID = "watch.idle.notice"
+    private static let raceID = "watch.idle.race"
 
     private func activityRow(_ activity: WatchActivity) -> some View {
         let selected = model.selectedActivity == activity
