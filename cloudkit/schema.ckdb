@@ -284,6 +284,7 @@ DEFINE SCHEMA
         displayName     STRING,
         emoji           STRING,
         finishedAt      TIMESTAMP,
+        leftAt          TIMESTAMP,
         raceRecordName  STRING QUERYABLE,
         steps           INT64,
         syncedAt        TIMESTAMP,

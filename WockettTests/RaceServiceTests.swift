@@ -98,6 +98,17 @@ struct RaceServiceTests {
         #expect(h.store.recordNames.isEmpty)
     }
 
+    /// A5: if the creator's entry can't be saved, the race is deleted too.
+    @Test func createIsAllOrNothing() async {
+        let h = harness()
+        h.store.saveFailure = { $0.recordType == RaceEntry.recordType ? CKError(.networkFailure) : nil }
+        await #expect(throws: CKError.self) {
+            _ = try await h.service.createRace(draft(), racerEmoji: "🦦", calendar: .current, now: now)
+        }
+        #expect(h.store.recordNames.isEmpty)
+        #expect(h.service.joinedRaceNames.isEmpty)
+    }
+
     @Test func suspendedAccountCannotCreate() async {
         let h = harness(suspended: ["_me"])
         await #expect(throws: CommunityAccessError.suspended(until: nil)) {
@@ -148,7 +159,9 @@ struct RaceServiceTests {
         #expect(try await h.service.fetchRace(recordName: record.recordID.recordName) == nil)
     }
 
-    @Test func entriesLeaveOutHiddenAndTamperedOnes() async throws {
+    /// A2: hidden racers come back flagged, so every viewer counts the same
+    /// racers; tampered entries are still dropped.
+    @Test func entriesFlagHiddenOnesAndDropTamperedOnes() async throws {
         let h = harness(suspended: ["_racer1"])
         let race = try othersRace(in: h.store, racers: 3)
         let tampered = RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "Cheat", emoji: "🐕", now: now)
@@ -156,7 +169,23 @@ struct RaceServiceTests {
         h.store.insert(tampered, creator: "_cheat")
         h.moderation.block(CommunityAuthor(name: "Racer2", account: "_racer2"))
         let entries = try await h.service.fetchEntries(for: race, now: now)
-        #expect(entries.map(\.displayName) == ["Racer0"])
+        #expect(entries.map(\.displayName) == ["Racer0", "Racer1", "Racer2"])
+        #expect(entries.map(\.isHidden) == [false, true, true])
+    }
+
+    /// A4: readers take one entry per account and only the first 8 racers.
+    @Test func entriesAreTheRoster() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store, racers: 8)
+        let late = RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "Late", emoji: "🐕", now: now)
+        h.store.insert(late, creator: "_late")
+        let again = RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "Racer0", emoji: "🐕",
+                                        now: now.addingTimeInterval(60))
+        h.store.insert(again, creator: "_racer0")
+        let entries = try await h.service.fetchEntries(for: race, now: now.addingTimeInterval(60))
+        #expect(entries.count == 8)
+        #expect(!entries.map(\.displayName).contains("Late"))
+        #expect(entries.filter { $0.account == "_racer0" }.map(\.id) == [again.recordID])
     }
 
     // MARK: Join
@@ -198,6 +227,16 @@ struct RaceServiceTests {
         }
     }
 
+    /// A4: a second entry by one account takes no second place.
+    @Test func joinCountsOneEntryPerAccount() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store, racers: 7)
+        h.store.insert(RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "Racer0",
+                                           emoji: "🐕", now: now), creator: "_racer0")
+        let entry = try await h.service.join(race, emoji: "🦊", now: now)
+        #expect(try await h.service.fetchEntries(for: race, now: now).map(\.id).contains(entry.id))
+    }
+
     /// The account's entry made on another phone (not in this phone's list)
     /// still counts as already joined.
     @Test func entryFromAnotherDeviceCountsAsJoined() async throws {
@@ -212,19 +251,83 @@ struct RaceServiceTests {
 
     // MARK: Update and leave
 
-    @Test func updateAndLeave() async throws {
+    @Test func updateMyEntry() async throws {
         let h = harness()
-        let race = try othersRace(in: h.store, startIn: -hour)
-        let mine = try await h.service.join(race, emoji: "🦊", now: now)
+        let race = try othersRace(in: h.store, startIn: -6 * hour)
+        let mine = try await h.service.join(race, emoji: "🦊", now: now.addingTimeInterval(-6 * hour + 60))
         let finished = now.addingTimeInterval(-60)
         let updated = try #require(try await h.service.updateMyEntry(in: race, steps: 21_000, finishedAt: finished,
                                                                     syncedAt: now, now: now))
         #expect(updated.id == mine.id && updated.steps == 21_000 && updated.finishedAt == finished)
+    }
 
-        try await h.service.leave(race)
+    /// A1: before the start, leaving deletes the entry.
+    @Test func leaveBeforeTheStartDeletes() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store)
+        let mine = try await h.service.join(race, emoji: "🦊", now: now)
+        try await h.service.leave(race, now: race.startDate.addingTimeInterval(-1))
         #expect(!h.store.recordNames.contains(mine.id.recordName))
         #expect(h.service.joinedRaceNames.isEmpty)
-        #expect(try await h.service.updateMyEntry(in: race, steps: 1, finishedAt: nil, syncedAt: now, now: now) == nil)
+    }
+
+    /// A1: from the start on, leaving marks the entry left; it stays in the
+    /// race with its steps, and this phone stops syncing it.
+    @Test func leaveAfterTheStartKeepsTheEntry() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store, startIn: -hour)
+        _ = try await h.service.join(race, emoji: "🦊", now: now)
+        _ = try await h.service.updateMyEntry(in: race, steps: 4_000, finishedAt: nil, syncedAt: now, now: now)
+        try await h.service.leave(race, now: race.startDate)
+        #expect(h.service.joinedRaceNames.isEmpty)
+        let entries = try await h.service.fetchEntries(for: race, now: now)
+        let mine = try #require(entries.first(where: h.service.isMine))
+        #expect(mine.leftAt == race.startDate && mine.steps == 4_000)
+        #expect(entries.count == 2, "the race is still contested")
+        #expect(try await h.service.updateMyEntry(in: race, steps: 9_000, finishedAt: nil, syncedAt: now, now: now)
+                == nil, "a left entry is not adopted or synced")
+        #expect(try await h.service.fetchEntries(for: race, now: now).first(where: h.service.isMine)?.steps == 4_000)
+        #expect(h.service.joinedRaceNames.isEmpty)
+    }
+
+    /// A3: with nothing remembered (a reinstall, a second phone), update and
+    /// leave find this account's entry among the race's and adopt it.
+    @Test func updateAdoptsMyEntryFromAnotherPhone() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store, startIn: -hour)
+        let elsewhere = RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "BraveOtter42",
+                                            emoji: "🐕", now: now)
+        h.store.insert(elsewhere, creator: "_me")
+        #expect(h.service.joinedRaceNames.isEmpty)
+        let updated = try #require(try await h.service.updateMyEntry(in: race, steps: 3_000, finishedAt: nil,
+                                                                    syncedAt: now, now: now))
+        #expect(updated.id == elsewhere.recordID && updated.steps == 3_000)
+        #expect(h.service.joinedRaceNames == [race.recordName])
+
+        let leaver = harness(store: h.store)
+        try await leaver.service.leave(race, now: now)
+        #expect(h.store.recordNames.contains(elsewhere.recordID.recordName))
+        let left = try await h.service.fetchEntries(for: race, now: now).first { $0.id == elsewhere.recordID }
+        #expect(left?.hasLeft == true)
+    }
+
+    /// A3: `restoreJoins` remembers the races of this account's entries, not
+    /// left ones and not other accounts'.
+    @Test func restoreJoinsFindsMyEntries() async throws {
+        let h = harness()
+        let racing = try othersRace(in: h.store, startIn: -hour)
+        let left = try othersRace(in: h.store, startIn: -hour)
+        let notMine = try othersRace(in: h.store, startIn: -hour)
+        let mine = RaceEntry.newRecord(raceRecordName: racing.recordName, displayName: "BraveOtter42",
+                                       emoji: "🐕", now: now)
+        h.store.insert(mine, creator: "_me")
+        h.store.insert(RaceEntry.left(RaceEntry.newRecord(raceRecordName: left.recordName, displayName: "BraveOtter42",
+                                                          emoji: "🐕", now: now), at: now), creator: "_me")
+        _ = notMine
+        try await h.service.restoreJoins()
+        #expect(h.service.joinedRaceNames == [racing.recordName])
+        let stored = h.defaults.dictionary(forKey: RaceService.joinedKey) as? [String: String]
+        #expect(stored == [racing.recordName: mine.recordID.recordName])
     }
 
     @Test func updateForgetsAnEntryDeletedElsewhere() async throws {

@@ -9,10 +9,18 @@ import CloudKit
 
 // MARK: - Store seam
 
-/// A record and the account that created it (CloudKit's creator).
+/// A record, the account that created it (CloudKit's creator) and when.
 struct RaceStoredRecord {
     let record: CKRecord
     let creator: CKRecord.ID?
+    let createdAt: Date?
+
+    /// `createdAt` nil takes the record's own creation date.
+    init(record: CKRecord, creator: CKRecord.ID?, createdAt: Date? = nil) {
+        self.record = record
+        self.creator = creator
+        self.createdAt = createdAt ?? record.creationDate
+    }
 }
 
 /// The CloudKit calls Races makes, behind a protocol so the rules are tested
@@ -22,14 +30,19 @@ protocol RaceRecordStore: AnyObject {
     func save(_ record: CKRecord) async throws -> RaceStoredRecord
     /// Nil when no record has that name.
     func fetch(recordName: String) async throws -> RaceStoredRecord?
-    /// The entries whose `raceRecordName` is `raceRecordName`.
+    /// The entries whose `raceRecordName` is `raceRecordName`, at most
+    /// `RaceRules.maxEntriesRead`.
     func entries(raceRecordName: String) async throws -> [RaceStoredRecord]
+    /// This account's own entries in any race, at most
+    /// `RaceRules.maxEntriesRead` (a query by creator, never one on races).
+    func myEntries() async throws -> [RaceStoredRecord]
     /// Deleting a record that is already gone is not an error.
     func delete(recordName: String) async throws
 }
 
 final class CloudKitRaceRecordStore: RaceRecordStore {
-    private let db = CKContainer(identifier: WockettCloud.containerID).publicCloudDatabase
+    private let container = CKContainer(identifier: WockettCloud.containerID)
+    private var db: CKDatabase { container.publicCloudDatabase }
 
     func save(_ record: CKRecord) async throws -> RaceStoredRecord {
         let saved = try await db.save(record)
@@ -48,10 +61,30 @@ final class CloudKitRaceRecordStore: RaceRecordStore {
     func entries(raceRecordName: String) async throws -> [RaceStoredRecord] {
         let query = CKQuery(recordType: RaceEntry.recordType,
                             predicate: NSPredicate(format: "raceRecordName == %@", raceRecordName))
-        // At most 8 racers; the rest of the room is for entries the reader drops.
-        let (results, _) = try await db.records(matching: query, resultsLimit: 50)
-        return results.compactMap { try? $0.1.get() }
-            .map { RaceStoredRecord(record: $0, creator: $0.creatorUserRecordID) }
+        return try await records(matching: query)
+    }
+
+    func myEntries() async throws -> [RaceStoredRecord] {
+        let me = try await container.userRecordID()
+        let query = CKQuery(recordType: RaceEntry.recordType,
+                            predicate: NSPredicate(format: "creatorUserRecordID == %@",
+                                                   CKRecord.Reference(recordID: me, action: .none)))
+        return try await records(matching: query)
+    }
+
+    /// Follows the cursor up to `RaceRules.maxEntriesRead` records. No sort
+    /// is asked of CloudKit (that would need a SORTABLE index): readers order
+    /// by creation date themselves (`RaceRoster`).
+    private func records(matching query: CKQuery) async throws -> [RaceStoredRecord] {
+        let limit = RaceRules.maxEntriesRead
+        var found: [CKRecord] = []
+        var (results, cursor) = try await db.records(matching: query, resultsLimit: limit)
+        found += results.compactMap { try? $0.1.get() }
+        while let next = cursor, found.count < limit {
+            (results, cursor) = try await db.records(continuingMatchFrom: next, resultsLimit: limit - found.count)
+            found += results.compactMap { try? $0.1.get() }
+        }
+        return found.prefix(limit).map { RaceStoredRecord(record: $0, creator: $0.creatorUserRecordID) }
     }
 
     func delete(recordName: String) async throws {
@@ -71,23 +104,35 @@ final class InMemoryRaceRecordStore: RaceRecordStore {
     let account: String
     /// Set to make every call fail, as an offline phone would.
     var failure: Error?
+    /// Set to make saving some records fail (returns the error, or nil to save).
+    var saveFailure: ((CKRecord) -> Error?)?
+    /// Records here have no CloudKit creation date: each gets the next second.
+    private var clock = Date(timeIntervalSince1970: 1_000_000_000)
+
+    private func nextCreation() -> Date {
+        clock = clock.addingTimeInterval(1)
+        return clock
+    }
 
     init(account: String = "_me") {
         self.account = account
     }
 
-    func insert(_ record: CKRecord, creator: String?) {
+    func insert(_ record: CKRecord, creator: String?, createdAt: Date? = nil) {
         records[record.recordID.recordName] = RaceStoredRecord(
-            record: record, creator: creator.map { CKRecord.ID(recordName: $0) })
+            record: record, creator: creator.map { CKRecord.ID(recordName: $0) },
+            createdAt: createdAt ?? nextCreation())
     }
 
     var recordNames: Set<String> { Set(records.keys) }
 
     func save(_ record: CKRecord) async throws -> RaceStoredRecord {
         if let failure { throw failure }
+        if let error = saveFailure?(record) { throw error }
         let name = record.recordID.recordName
         let stored = RaceStoredRecord(record: record,
-                                      creator: records[name]?.creator ?? CKRecord.ID(recordName: account))
+                                      creator: records[name]?.creator ?? CKRecord.ID(recordName: account),
+                                      createdAt: records[name]?.createdAt ?? nextCreation())
         records[name] = stored
         return stored
     }
@@ -99,10 +144,17 @@ final class InMemoryRaceRecordStore: RaceRecordStore {
 
     func entries(raceRecordName: String) async throws -> [RaceStoredRecord] {
         if let failure { throw failure }
-        return records.values.filter {
+        return Array(records.values.filter {
             $0.record.recordType == RaceEntry.recordType
                 && $0.record["raceRecordName"] as? String == raceRecordName
-        }
+        }.prefix(RaceRules.maxEntriesRead))
+    }
+
+    func myEntries() async throws -> [RaceStoredRecord] {
+        if let failure { throw failure }
+        return Array(records.values.filter {
+            $0.record.recordType == RaceEntry.recordType && $0.creator?.recordName == account
+        }.prefix(RaceRules.maxEntriesRead))
     }
 
     func delete(recordName: String) async throws {
@@ -122,19 +174,36 @@ protocol RaceServicing: AnyObject {
         async throws -> (race: Race, entry: RaceEntry)
     /// Nil when it does not exist, is not a valid race, or is one Community hides.
     func fetchRace(recordName: String) async throws -> Race?
-    /// The race's entries, minus tampered and hidden ones.
+    /// The race's racers (`RaceRoster.racers` of every valid entry): hidden
+    /// ones included with `isHidden` set, left ones included. Tampered
+    /// entries are dropped.
     func fetchEntries(for race: Race, now: Date) async throws -> [RaceEntry]
     /// Joins with this account's claimed name and `emoji`.
     func join(_ race: Race, emoji: String, now: Date) async throws -> RaceEntry
-    /// Writes this account's total. Nil when this phone has no entry in the race.
+    /// Writes this account's total. Nil when this account has no entry in
+    /// the race, or has left it. An entry made on another phone (or before a
+    /// reinstall) is found and adopted.
     func updateMyEntry(in race: Race, steps: Int, finishedAt: Date?, syncedAt: Date, now: Date)
         async throws -> RaceEntry?
-    /// Deletes this account's entry.
-    func leave(_ race: Race) async throws
-    /// Record names of the races this phone joined or created.
+    /// Before the start: deletes this account's entry. From the start on:
+    /// marks it left (`leftAt` = `now`); it stays in the race with what it
+    /// had and is no longer synced. Either way this phone forgets the race.
+    func leave(_ race: Race, now: Date) async throws
+    /// Record names of the races this phone joined or created (and has not
+    /// left). After a reinstall or on a second phone, `restoreJoins` refills it.
     var joinedRaceNames: Set<String> { get }
+    /// Finds this account's entries (by creator) and remembers the races of
+    /// those not left.
+    func restoreJoins() async throws
     /// Whether `entry` is this account's.
     func isMine(_ entry: RaceEntry) -> Bool
+}
+
+extension RaceServicing {
+    /// `leave(_:now:)` at the current time.
+    func leave(_ race: Race) async throws {
+        try await leave(race, now: Date())
+    }
 }
 
 final class RaceService: RaceServicing {
@@ -184,8 +253,14 @@ final class RaceService: RaceServicing {
         guard let race = Race(record: savedRace.record, creator: savedRace.creator) else {
             throw RaceServiceError.notSaved
         }
-        let entry = try await saveEntry(in: race, displayName: name, emoji: racerEmoji, now: now)
-        return (race, entry)
+        do {
+            let entry = try await saveEntry(in: race, displayName: name, emoji: racerEmoji, now: now)
+            return (race, entry)
+        } catch {
+            // All or nothing: a race with no racers is not left behind.
+            try? await store.delete(recordName: race.recordName)
+            throw error
+        }
     }
 
     // MARK: Read
@@ -202,15 +277,18 @@ final class RaceService: RaceServicing {
 
     func fetchEntries(for race: Race, now: Date = Date()) async throws -> [RaceEntry] {
         await suspensions.refreshIfStale()
-        return try await readEntries(for: race, now: now)
-            .filter { !moderation.shouldHide(id: $0.id, author: $0.author) }
+        return RaceRoster.racers(try await readEntries(for: race, now: now)).map { entry in
+            var entry = entry
+            entry.isHidden = moderation.shouldHide(id: entry.id, author: entry.author)
+            return entry
+        }
     }
 
-    /// Every valid entry, hidden ones included: joining counts racers others
-    /// see even if this phone hides one of them.
+    /// Every valid entry, before `RaceRoster` and with nothing hidden: every
+    /// viewer counts the same racers.
     private func readEntries(for race: Race, now: Date) async throws -> [RaceEntry] {
         try await store.entries(raceRecordName: race.recordName).compactMap {
-            RaceEntry(record: $0.record, race: race, now: now, creator: $0.creator)
+            RaceEntry(record: $0.record, race: race, now: now, creator: $0.creator, createdAt: $0.createdAt)
         }
     }
 
@@ -221,7 +299,7 @@ final class RaceService: RaceServicing {
         try await suspensions.ensureCanPost()
         let entries = try await readEntries(for: race, now: now)
         if let refusal = RaceJoinWindow.refusal(start: race.startDate, deadline: race.endDate,
-                                                entryCount: entries.count,
+                                                entryCount: RaceRoster.racers(entries).count,
                                                 hasOwnEntry: entries.contains(where: isMine), now: now) {
             throw refusal
         }
@@ -231,31 +309,68 @@ final class RaceService: RaceServicing {
 
     func updateMyEntry(in race: Race, steps: Int, finishedAt: Date?, syncedAt: Date, now: Date = Date())
         async throws -> RaceEntry? {
-        guard let entryName = joinedEntries[race.recordName] else { return nil }
-        guard let stored = try await store.fetch(recordName: entryName) else {
-            // Deleted elsewhere (data deletion, a moderator): this phone is out.
+        guard let entryName = try await myEntryName(in: race, now: now) else { return nil }
+        guard let stored = try await store.fetch(recordName: entryName), stored.record["leftAt"] == nil else {
+            // Deleted elsewhere (data deletion, a moderator) or left on
+            // another phone: this phone is out.
             forgetJoin(raceRecordName: race.recordName)
             return nil
         }
         let record = RaceEntry.updated(stored.record, steps: steps, finishedAt: finishedAt, syncedAt: syncedAt)
         let saved = try await store.save(record)
-        return RaceEntry(record: saved.record, race: race, now: now, creator: saved.creator)
+        return RaceEntry(record: saved.record, race: race, now: now, creator: saved.creator,
+                         createdAt: saved.createdAt)
     }
 
-    func leave(_ race: Race) async throws {
-        guard let entryName = joinedEntries[race.recordName] else { return }
-        try await store.delete(recordName: entryName)
+    func leave(_ race: Race, now: Date) async throws {
+        guard let entryName = try await myEntryName(in: race, now: now) else { return }
+        if now < race.startDate {
+            try await store.delete(recordName: entryName)
+        } else if let stored = try await store.fetch(recordName: entryName), stored.record["leftAt"] == nil {
+            _ = try await store.save(RaceEntry.left(stored.record, at: now))
+        }
         forgetJoin(raceRecordName: race.recordName)
+    }
+
+    /// The entry this phone races with: the one it remembers, else this
+    /// account's entry (not left) among the race's, adopted and remembered
+    /// (a reinstall, or a second phone). Nil when the account has none.
+    private func myEntryName(in race: Race, now: Date) async throws -> String? {
+        if let remembered = joinedEntries[race.recordName] { return remembered }
+        let mine = try await readEntries(for: race, now: now)
+            .filter { moderation.isMine($0.author) && !$0.hasLeft }
+        guard let adopted = RaceRoster.racers(mine).first else { return nil }
+        rememberJoin(raceRecordName: race.recordName, entryRecordName: adopted.id.recordName)
+        return adopted.id.recordName
+    }
+
+    func restoreJoins() async throws {
+        var newest: [String: (entryName: String, syncedAt: Date)] = [:]
+        for stored in try await store.myEntries() {
+            let record = stored.record
+            guard record.recordType == RaceEntry.recordType, record["leftAt"] == nil,
+                  let raceName = record["raceRecordName"] as? String, ChallengeLink.isValid(raceName)
+            else { continue }
+            let synced = record["syncedAt"] as? Date ?? .distantPast
+            if let found = newest[raceName], found.syncedAt >= synced { continue }
+            newest[raceName] = (record.recordID.recordName, synced)
+        }
+        var joined = joinedEntries
+        for (raceName, found) in newest where joined[raceName] == nil {
+            joined[raceName] = found.entryName
+        }
+        defaults.set(joined, forKey: Self.joinedKey)
     }
 
     private func saveEntry(in race: Race, displayName: String, emoji: String, now: Date) async throws -> RaceEntry {
         let record = RaceEntry.newRecord(raceRecordName: race.recordName, displayName: displayName,
                                          emoji: emoji, now: now)
         let saved = try await store.save(record)
-        rememberJoin(raceRecordName: race.recordName, entryRecordName: saved.record.recordID.recordName)
-        guard let entry = RaceEntry(record: saved.record, race: race, now: now, creator: saved.creator) else {
+        guard let entry = RaceEntry(record: saved.record, race: race, now: now, creator: saved.creator,
+                                    createdAt: saved.createdAt) else {
             throw RaceServiceError.notSaved
         }
+        rememberJoin(raceRecordName: race.recordName, entryRecordName: saved.record.recordID.recordName)
         return entry
     }
 

@@ -31,7 +31,7 @@ struct RaceRecordsTests {
 
     static func entryRecord(name: String = "entry-1", race: String = "race-1", displayName: String? = "CalmHeron31",
                             emoji: String? = "🐕", steps: Any? = 1_000, finishedAt: Date? = nil,
-                            syncedAt: Date? = start) -> CKRecord {
+                            syncedAt: Date? = start, leftAt: Date? = nil) -> CKRecord {
         let record = CKRecord(recordType: RaceEntry.recordType, recordID: CKRecord.ID(recordName: name))
         record["raceRecordName"] = race
         record["displayName"] = displayName
@@ -39,6 +39,7 @@ struct RaceRecordsTests {
         record["steps"] = steps as? CKRecordValue
         record["finishedAt"] = finishedAt
         record["syncedAt"] = syncedAt
+        record["leftAt"] = leftAt
         return record
     }
 
@@ -140,19 +141,39 @@ struct RaceRecordsTests {
         #expect(RaceEntry(record: Self.entryRecord(steps: 1e30), race: race, now: longAfter) == nil)
     }
 
+    /// A7: steps reach the target; not after `now`; not after the deadline;
+    /// not before start + target / 100,000 days (20,000 steps: 0.2 days).
     @Test func finishedAtKeptOnlyWhenItCanBeTrue() throws {
         let race = Self.race(target: 20_000, days: 3)
-        let now = Self.start.addingTimeInterval(2 * Self.day)
+        let fastest = Self.start.addingTimeInterval(0.2 * Self.day)
         let inside = Self.start.addingTimeInterval(Self.day)
-        func finished(steps: Int, at date: Date) throws -> Date? {
+        func finished(steps: Int = 20_000, at date: Date, now: Date = race.endDate.addingTimeInterval(Self.day))
+            throws -> Date? {
             try #require(RaceEntry(record: Self.entryRecord(steps: steps, finishedAt: date), race: race, now: now))
                 .finishedAt
         }
-        #expect(try finished(steps: 20_000, at: inside) == inside)
+        #expect(try finished(at: inside) == inside)
         #expect(try finished(steps: 19_999, at: inside) == nil, "short of the target")
-        #expect(try finished(steps: 20_000, at: Self.start.addingTimeInterval(-1)) == nil, "before the start")
-        #expect(try finished(steps: 20_000, at: race.endDate.addingTimeInterval(1)) == nil, "after the deadline")
-        #expect(try finished(steps: 20_000, at: race.endDate) == race.endDate)
+        #expect(try finished(at: fastest) == fastest, "as fast as 100,000 steps a day allows")
+        #expect(try finished(at: fastest.addingTimeInterval(-1)) == nil, "faster than 100,000 steps a day")
+        #expect(try finished(at: Self.start.addingTimeInterval(-1)) == nil, "before the start")
+        #expect(try finished(at: race.endDate) == race.endDate)
+        #expect(try finished(at: race.endDate.addingTimeInterval(1)) == nil, "after the deadline")
+        #expect(try finished(at: inside, now: inside) == inside, "at now")
+        #expect(try finished(at: inside, now: inside.addingTimeInterval(-1)) == nil, "after now")
+    }
+
+    /// A1: `leftAt` is read, written by `left(_:at:)`, and left alone by `updated`.
+    @Test func leftAtReadsBack() throws {
+        let race = Self.race()
+        let leftAt = Self.start.addingTimeInterval(Self.day)
+        let racing = try #require(RaceEntry(record: Self.entryRecord(), race: race, now: leftAt))
+        #expect(racing.leftAt == nil && !racing.hasLeft && !racing.isHidden)
+        let left = RaceEntry.left(Self.entryRecord(), at: leftAt)
+        let read = try #require(RaceEntry(record: left, race: race, now: leftAt))
+        #expect(read.leftAt == leftAt && read.hasLeft)
+        let updated = RaceEntry.updated(left, steps: 5, finishedAt: nil, syncedAt: leftAt)
+        #expect(updated["leftAt"] as? Date == leftAt)
     }
 
     @Test func badEntryEmojiFallsBack() throws {
@@ -173,7 +194,7 @@ struct RaceRecordsTests {
                                               emoji: "🦦", now: Self.start)
         let entry = try #require(RaceEntry(record: entryRecord, race: race, now: Self.start))
         #expect(entry.steps == 0 && entry.syncedAt == Self.start)
-        let later = Self.start.addingTimeInterval(3_600)
+        let later = Self.start.addingTimeInterval(3 * 3_600)   // 10,000 steps take at least 2.4 h
         let updated = RaceEntry.updated(entryRecord, steps: 10_000, finishedAt: later, syncedAt: later)
         let read = try #require(RaceEntry(record: updated, race: race, now: later))
         #expect(read.steps == 10_000 && read.finishedAt == later && read.syncedAt == later)
