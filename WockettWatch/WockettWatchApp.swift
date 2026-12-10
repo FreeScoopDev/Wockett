@@ -28,6 +28,7 @@ struct WockettWatchApp: App {
                 // The Start launcher on the face: open on the picker only.
                 .onOpenURL { url in
                     if WatchWidgetLink.isStart(url) { model.openedFromStartLauncher() }
+                    if WatchWidgetLink.isRace(url) { WatchRaceModel.shared.openedFromComplication() }
                 }
         }
         .backgroundTask(.watchConnectivity) {

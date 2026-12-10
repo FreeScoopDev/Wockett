@@ -87,6 +87,11 @@ final class RaceSyncCoordinator {
     // (`labelFor: { RaceLabels.shared.label(for: $0) }` or its equivalent).
     /// A racer's private label on this phone, by account.
     var labelFor: (String) -> String?
+    /// Told of every race view built and every race let go (nil), with
+    /// whether my steps were read this sync and `now`: the watch's race (R7).
+    var onRaceView: ((String, RaceSyncView?, _ myStepsRead: Bool, Date) -> Void)?
+    /// Told when `forgetAll` drops every race (community data deletion).
+    var onForgetAll: (() -> Void)?
     private let clock: () -> Date
 
     private var inFlight: Set<String> = []
@@ -230,7 +235,7 @@ final class RaceSyncCoordinator {
                 }
             }
             let entries = try await service.fetchEntries(for: race, now: now)
-            let result = view(race, entries, now: now)
+            let result = view(race, entries, now: now, myStepsRead: tally != nil)
             try Task.checkCancellation()
             await record(result, info: info, myStepsRead: tally != nil, now: now)
             return tally == nil ? .stepsUnreadable(result) : .synced(result)
@@ -243,10 +248,12 @@ final class RaceSyncCoordinator {
         }
     }
 
-    private func view(_ race: Race, _ entries: [RaceEntry], now: Date) -> RaceSyncView {
-        RaceSyncView(race: race, entries: entries,
-                     standings: RaceStandings.compute(race: race, entries: entries, now: now,
-                                                      isMine: service.isMine))
+    private func view(_ race: Race, _ entries: [RaceEntry], now: Date, myStepsRead: Bool = true) -> RaceSyncView {
+        let view = RaceSyncView(race: race, entries: entries,
+                                standings: RaceStandings.compute(race: race, entries: entries, now: now,
+                                                                 isMine: service.isMine))
+        onRaceView?(race.recordName, view, myStepsRead, now)
+        return view
     }
 
     /// Compares with the last standings, pings, stores the new ones, and
@@ -394,12 +401,14 @@ final class RaceSyncCoordinator {
         Set(memory.records.keys).union(service.joinedRaceNames).forEach(cancelScheduled)
         memory.removeAll()
         settings.clearMutes()
+        onForgetAll?()
     }
 
     /// The race is over for this phone (final, vanished, left): scheduled
     /// pings, standings and mute go. `done` keeps a joined race from being
     /// synced again, which is what makes "result final" ping once.
     private func finish(_ name: String, done: Bool) {
+        onRaceView?(name, nil, true, clock())
         cancelScheduled(name)
         memory.forget(name)
         settings.setMuted(false, raceRecordName: name)
