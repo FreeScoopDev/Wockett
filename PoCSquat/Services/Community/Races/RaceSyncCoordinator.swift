@@ -363,8 +363,11 @@ final class RaceSyncCoordinator {
     /// Compares with the last standings, stores the new ones, pings, and
     /// lets the race go once its result is final. The decision and the
     /// store happen together, before any await, so a sync running after this
-    /// one compares with what this one saw (never a second ping for it);
-    /// after each await it goes on only while it is still the race's sync.
+    /// one compares with what this one saw (never a second ping for it).
+    /// Once stored, every decided ping goes out even if the sync is
+    /// cancelled meanwhile (the stored standings already count them as
+    /// told); only the reminders and letting a final race go wait for it
+    /// still being the race's sync.
     ///
     /// `myStepsRead` false (Health unreadable, nothing uploaded): my row in
     /// the cloud is stale and my real total is usually higher, so places
@@ -400,8 +403,11 @@ final class RaceSyncCoordinator {
             let message = RacePingCopy.message(for: ping, info: info, names: names)
             await notifications.schedule(.race(ping.notice, name), title: message.title, body: message.body,
                                          trigger: nil, userInfo: [RaceNotifications.raceRecordNameKey: name])
-            guard isCurrent(name, token) else { return }
         }
+        // A sync cancelled or replaced while pinging leaves the rest to the
+        // race's next sync, which schedules the reminders again (every
+        // `record` does) and lets a final race go.
+        guard isCurrent(name, token) else { return }
         if current.isFinal {
             finish(name, done: true)
         } else {
