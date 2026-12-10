@@ -221,7 +221,7 @@ final class WatchSessionModel: NSObject {
     /// wkt.watch.pause`); the watch simulator takes no scripted taps.
     /// Compiled out of release.
     static let debugCommands = ["start-walking", "start-running", "start-cycling", "start-stationary",
-                                "pause", "resume", "finish", "done"]
+                                "pause", "resume", "finish", "done", "race"]
 
     private func listenForDebugCommands() {
         let center = CFNotificationCenterGetDarwinNotifyCenter()
@@ -241,6 +241,8 @@ final class WatchSessionModel: NSObject {
         case "pause", "resume": togglePause()
         case "finish": finish()
         case "done": dismissSummary()
+        // As the Race complication's tap: scroll to the Race row (feat/races-watch).
+        case "race": WatchRaceModel.shared.openedFromComplication()
         default:
             guard word.hasPrefix("start-"),
                   let activity = WatchActivity(rawValue: String(word.dropFirst("start-".count))) else { return }

@@ -372,7 +372,8 @@ way unless there's a strong reason; adding the first one is a real decision.
   `wockettwatch://race` link scrolls to it) show: stale after 3 h, "=2nd"
   on a tie, "As of" wording, never live steps. Seed on simulators with
   `notifyutil -p wkt.phone.glance.race` (also `racetie`, `racestale`,
-  `racesoon`, `norace`).
+  `racesoon`, `norace`); `notifyutil -p wkt.watch.race` on the watch
+  scrolls to the Race row as the complication's tap does.
 - **The website's help page is generated.** Edit `Help/HelpGuide.json` (copy, ids,
   screenshots, What's new), run `python3 scripts/help_page.py`, and commit both;
   never hand-edit `docs/help.html`. `--check` fails if they disagree, and runs in
