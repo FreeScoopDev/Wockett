@@ -195,7 +195,7 @@ struct RaceTrackView: View {
     }
 
     private func noticeLine(_ symbol: WktSymbol, _ text: String, tint: Color) -> some View {
-        RaceNotice(symbol: symbol, tint: tint, text: text)
+        RaceNoticeBanner(symbol: symbol, tint: tint, text: text)
     }
 
     private var standingsSection: some View {
@@ -486,7 +486,7 @@ struct RaceEmojiTile: View {
 
 /// A one-line notice on the race screens (a failed refresh, the Health hint,
 /// why joining is closed, a link to a race that's gone): a `WktBanner`.
-struct RaceNotice: View {
+struct RaceNoticeBanner: View {
     let symbol: WktSymbol
     let tint: Color
     let text: String

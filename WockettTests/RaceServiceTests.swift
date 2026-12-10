@@ -466,6 +466,20 @@ struct RaceServiceTests {
         #expect(h.service.joinedRaceNames == [race.recordName])
     }
 
+    @Test func afterTheStartARacerWhoLeftStillBlocksDelete() async throws {
+        let h = harness()
+        let (race, _) = try await h.service.createRace(draft(), racerEmoji: "🦦", calendar: .current, now: now)
+        let left = RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "Racer0", emoji: "🐕",
+                                       now: race.startDate)
+        left["leftAt"] = race.startDate.addingTimeInterval(30)
+        h.store.insert(left, creator: "_racer0")
+        let before = h.store.recordNames
+        await #expect(throws: RaceDeletionRefusal.othersJoined(others: 1)) {
+            try await h.service.deleteRace(race, now: race.startDate.addingTimeInterval(60))
+        }
+        #expect(h.store.recordNames == before, "nothing is deleted")
+    }
+
     @Test func afterTheStartTheCreatorAloneStillDeletes() async throws {
         let h = harness()
         let (race, _) = try await h.service.createRace(draft(), racerEmoji: "🦦", calendar: .current, now: now)
