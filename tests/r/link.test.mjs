@@ -50,7 +50,7 @@ test('readRace keeps a race inside the app\'s bounds', () => {
 test('readRace refuses records outside the bounds or missing a field', () => {
   for (const bad of [{ targetSteps: 4_999 }, { targetSteps: 500_001 }, { targetSteps: 50_000.5 }, { targetSteps: '50000' },
     { targetSteps: undefined }, { endDate: START }, { endDate: START - DAY_MS }, { endDate: START + 2 * 3_600_000 },
-    { endDate: START + 31 * DAY_MS }, { startDate: undefined }, { endDate: 'soon' }, { title: '' }, { title: '​‮' },
+    { endDate: START + 31 * DAY_MS }, { endDate: START + 30 * DAY_MS + 3_600_001 }, { authorName: undefined }, { authorName: ' ' }, { startDate: undefined }, { endDate: 'soon' }, { title: '' }, { title: '​‮' },
     { title: 'x'.repeat(41) }, { title: undefined }, { emoji: '' }, { emoji: 'A' }, { emoji: '1' }, { emoji: '🏃🏃' },
     { emoji: undefined }]) {
     assert.equal(readRace(race(bad)), null, JSON.stringify(bad));
@@ -76,7 +76,10 @@ test('readEntries drops tampered, foreign and repeated entries', () => {
     entry({ raceRecordName: 'other' }), { ...entry(), recordType: 'ChallengeEntry' },
     entry({}, '_twice'), entry({}, '_twice'), null,
   ], ID, r, now);
-  assert.equal(kept.length, 4);
+  assert.equal(kept.length, 3); // 0, 300,000 and one of the pair; an entry with no steps is dropped
+  assert.equal(readEntries([entry({ displayName: undefined }), entry({ displayName: ' ' }), entry()], ID, r, now).length, 1);
+  // After the deadline the limit stops growing: 7 days' worth, however late the page is read.
+  assert.equal(readEntries([entry({ steps: 700_000 }), entry({ steps: 700_001 }), entry({ steps: 3_000_000 })], ID, r, START + 40 * DAY_MS).length, 1);
   // Before the start a day is still allowed: at least 1.
   assert.equal(readEntries([entry({ steps: 100_000 }), entry({ steps: 100_001 })], ID, r, START - DAY_MS).length, 1);
 });

@@ -55,6 +55,9 @@ export function readRace(record) {
   if (!isTime(startDate) || !isTime(endDate) || endDate <= startDate) return null;
   const length = endDate - startDate;
   if (length < MIN_LENGTH_DAYS * DAY_MS - LENGTH_SLACK_MS || length > MAX_LENGTH_DAYS * DAY_MS + LENGTH_SLACK_MS) return null;
+  // The app's reader needs an author name too; a race it would not show is not shown here.
+  const author = f.authorName?.value;
+  if (typeof author !== 'string' || !author.trim()) return null;
   return { title, emoji, targetSteps, startDate, endDate };
 }
 
@@ -64,18 +67,23 @@ export const halfway = (race) => race.startDate + (race.endDate - race.startDate
 /**
  * The entries that count as racers: `RaceEntry` records of this race whose
  * steps are not tampered (negative, not a whole number, or above 100,000 a day
- * since the start, elapsed time rounded up to whole days, at least 1). One
+ * from the start to now or the deadline, whichever is first, rounded up to
+ * whole days, at least 1) and that carry steps and a display name. One
  * per account. Each as { finished }, nothing per-person beyond that.
  * A `finishedAt` counts only with steps at the target, between start and deadline.
  */
 export function readEntries(records, id, race, now = Date.now()) {
-  const days = Math.max(1, Math.ceil((now - race.startDate) / DAY_MS));
+  // Counted to the deadline, not past it: steps stop counting there (the app's rule).
+  const days = Math.max(1, Math.ceil((Math.min(now, race.endDate) - race.startDate) / DAY_MS));
   const seen = new Set();
   const out = [];
   for (const r of Array.isArray(records) ? records : []) {
     if (!r || r.recordType !== 'RaceEntry' || !r.fields) continue;
     if (r.fields.raceRecordName?.value !== id) continue;
-    const steps = r.fields.steps?.value ?? 0;
+    // No steps or no name is not an entry the app shows either.
+    const steps = r.fields.steps?.value;
+    const name = r.fields.displayName?.value;
+    if (typeof name !== 'string' || !name.trim()) continue;
     if (!isInt(steps) || steps < 0 || steps > MAX_STEPS_PER_DAY * days) continue;
     const account = r.created?.userRecordName;
     if (account) {
