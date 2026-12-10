@@ -64,7 +64,7 @@ enum RaceDemo {
         let steps = seed(store: store, defaults: defaults, now: now)
         return RaceEnvironment(
             service: service,
-            steps: FixedSteps(byStart: steps),
+            steps: RaceDemoFinish.Steps(base: FixedSteps(byStart: steps), spreads: RaceDemoFinish.spreads(now: now)),
             labels: labels,
             isMyRace: { moderation.isMine($0.author) },
             myName: { myName },
@@ -139,6 +139,7 @@ enum RaceDemo {
         entry(joinRaceName, "b", name: "CalmFinch8", emoji: "🐝", steps: 0, syncedAgo: hour, creator: "_demo_b")
         entry(joinRaceName, "a", name: "BraveOtter42", emoji: "🐢", steps: 0, syncedAgo: 2 * hour, creator: "_demo_a")
 
+        RaceDemoFinish.seed(store: store, me: me, myName: myName, joined: &joined, now: now)
         defaults.set(joined, forKey: RaceService.joinedKey)
         return mySteps
     }

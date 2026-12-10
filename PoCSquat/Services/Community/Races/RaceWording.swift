@@ -69,10 +69,16 @@ enum RaceWording {
         "\(count.formatted(.number.locale(locale))) step\(count == 1 ? "" : "s")"
     }
 
+    /// Whole days, hours and minutes in a span (negative counts as zero):
+    /// the one split every race time is worded from.
+    static func split(_ seconds: TimeInterval) -> (days: Int, hours: Int, minutes: Int) {
+        let minutes = Int(max(0, seconds) / 60)
+        return (minutes / 1_440, (minutes % 1_440) / 60, minutes % 60)
+    }
+
     /// "2 d 4 h", "5 h 10 min", "12 min", "under a minute".
     static func span(_ seconds: TimeInterval) -> String {
-        let minutes = Int(max(0, seconds) / 60)
-        let days = minutes / 1_440, hours = (minutes % 1_440) / 60, mins = minutes % 60
+        let (days, hours, mins) = split(seconds)
         if days > 0 { return hours > 0 ? "\(days) d \(hours) h" : "\(days) d" }
         if hours > 0 { return mins > 0 ? "\(hours) h \(mins) min" : "\(hours) h" }
         if mins > 0 { return "\(mins) min" }

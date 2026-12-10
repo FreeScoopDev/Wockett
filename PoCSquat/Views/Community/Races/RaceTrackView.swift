@@ -50,6 +50,7 @@ struct RaceTrackView: View {
             }
         }
         .task { await model.load() }
+        .raceFinishMoment(model)
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.refresh() } }
         }
@@ -125,6 +126,7 @@ struct RaceTrackView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             headerCard
+            RaceResultLink(model: model)
             notices
             if let standings = model.standings, let race = model.race {
                 WktSection(title: "Course") {
