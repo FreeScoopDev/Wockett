@@ -113,7 +113,13 @@ struct RaceServiceTests {
         let race = try othersRace(in: h.store)
         #expect(try await h.service.fetchRace(recordName: race.recordName) == race)
         #expect(try await h.service.fetchRace(recordName: "missing") == nil)
-        #expect(try await h.service.fetchRace(recordName: "bad name/../") == nil)
+        // A name a link can't carry is refused before any fetch, even if a record has it.
+        let odd = Race.newRecord(title: "Odd", emoji: "🏁", targetSteps: 20_000, startDate: race.startDate,
+                                 endDate: race.endDate, authorName: "CalmHeron31")
+        let oddName = CKRecord(recordType: Race.recordType, recordID: CKRecord.ID(recordName: "bad name/.."))
+        for key in odd.allKeys() { oddName[key] = odd[key] }
+        h.store.insert(oddName, creator: "_them")
+        #expect(try await h.service.fetchRace(recordName: "bad name/..") == nil)
     }
 
     @Test func hiddenRaceIsNotReturned() async throws {
