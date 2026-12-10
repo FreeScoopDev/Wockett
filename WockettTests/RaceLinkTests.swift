@@ -34,7 +34,7 @@ struct RaceLinkTests {
             "https://wockett.app/r/?id=..%2F..%2Fetc",      // a path escape
             "https://wockett.app/r/?id=abc%20def",          // a space
             "https://wockett.app/r/?id=%F0%9F%8F%81",       // an emoji
-            "https://wockett.app/r/?id=" + String(repeating: "a", count: ChallengeLink.maxIDLength + 1),
+            "https://wockett.app/r/?id=" + String(repeating: "a", count: ChallengeLink.maxIDLength + 1)
         ]
         for text in hostile {
             let url = try #require(URL(string: text))
