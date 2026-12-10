@@ -94,7 +94,10 @@ struct RaceRecordsTests {
     }
 
     @Test func wrongRecordTypeIsNotARace() {
-        let other = CKRecord(recordType: "Challenge")
+        let valid = Self.raceRecord()
+        let other = CKRecord(recordType: "Challenge", recordID: valid.recordID)
+        for key in valid.allKeys() { other[key] = valid[key] }
+        #expect(Race(record: valid) != nil)
         #expect(Race(record: other) == nil)
     }
 
