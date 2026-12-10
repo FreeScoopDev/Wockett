@@ -97,7 +97,7 @@ struct RaceResultView: View {
                     if let race = model.race, let standings = model.standings, let result = model.result {
                         hero(result, race: race, standings: standings)
                         if let failure = model.failure {
-                            RaceNotice(symbol: .cloudError, tint: .earthOrange, text: failure)
+                            RaceNoticeBanner(symbol: .cloudError, tint: .earthOrange, text: failure)
                         }
                         if !result.podium.isEmpty {
                             podiumSection(result)
@@ -350,7 +350,7 @@ struct RaceResultView: View {
                 }
             }
         } else if result.mine != nil, result.kind != .nobodyJoined {
-            RaceNotice(symbol: .info, tint: .accentInfo,
+            RaceNoticeBanner(symbol: .info, tint: .accentInfo,
                        text: "Your share card is ready once your place can't change.")
         }
     }
