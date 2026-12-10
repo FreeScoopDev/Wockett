@@ -28,14 +28,15 @@ struct RaceCelebrationView: View {
                 .accessibilityHidden(true)
             if isPodium || result.kind == .stillRacing {
                 // Still flecks frame the medal; with motion allowed, more fall once.
-                RaceFlecks(seed: place, count: 26).ignoresSafeArea()
+                RaceFlecks(seed: place, count: 22, sidesOnly: true).ignoresSafeArea()
                 if !reduceMotion {
                     RaceFallingFlecks(seed: place + 10, count: 40).ignoresSafeArea()
                 }
             }
+            GeometryReader { geo in
             ScrollView {
                 VStack(spacing: 18) {
-                    Spacer(minLength: 40)
+                    Spacer(minLength: 24)
                     medal
                     VStack(spacing: 8) {
                         Text(RaceResultWording.title(result))
@@ -71,7 +72,8 @@ struct RaceCelebrationView: View {
                     Spacer(minLength: 24)
                 }
                 .padding(.horizontal, WktSpacing.screen)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, minHeight: geo.size.height)
+            }
             }
         }
         .accessibilityElement(children: .contain)

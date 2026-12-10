@@ -261,7 +261,7 @@ struct RaceResultView: View {
             }
             ZStack(alignment: .top) {
                 UnevenRoundedRectangle(topLeadingRadius: 12, topTrailingRadius: 12, style: .continuous)
-                    .fill(LinearGradient(colors: [tint.opacity(0.55), tint.opacity(0.22)],
+                    .fill(LinearGradient(colors: [tint.opacity(0.7), tint.opacity(0.25)],
                                          startPoint: .top, endPoint: .bottom))
                 Text(RaceWording.ordinal(step.place))
                     .font(.wktSection.monospacedDigit())

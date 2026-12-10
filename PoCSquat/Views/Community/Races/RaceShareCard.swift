@@ -261,20 +261,24 @@ struct RaceFlecks: View {
 
     let seed: Int
     let count: Int
+    var sidesOnly = false
 
     static let colours: [Color] = [.earthGreen, .earthOrange, .accentNotice, .accentHealth, .earthCream]
 
     /// A fixed spread over the unit square, kept to the edges so the middle
     /// (the medal and the words) stays clear.
-    static func flecks(seed: Int, count: Int) -> [Fleck] {
+    /// `sidesOnly` keeps every fleck to the left and right edges (a screen,
+    /// where words run across the middle).
+    static func flecks(seed: Int, count: Int, sidesOnly: Bool = false) -> [Fleck] {
         var state = UInt64(truncatingIfNeeded: seed &* 2_654_435_761 &+ 97)
         func next() -> Double {
             state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
             return Double(state >> 11) / Double(1 << 53)
         }
         return (0..<count).map { index in
-            let edge = index % 2 == 0
-            let x = edge ? (next() < 0.5 ? next() * 0.22 : 0.78 + next() * 0.22) : next()
+            let edge = sidesOnly || index % 2 == 0
+            let reach = sidesOnly ? 0.14 : 0.22
+            let x = edge ? (next() < 0.5 ? next() * reach : 1 - reach + next() * reach) : next()
             let y = edge ? 0.13 + next() * 0.42 : 0.13 + next() * 0.06
             return Fleck(x: x, y: y, angle: next() * 360, colour: Int(next() * Double(colours.count)) % colours.count,
                          round: next() < 0.3)
@@ -283,7 +287,7 @@ struct RaceFlecks: View {
 
     var body: some View {
         GeometryReader { geo in
-            ForEach(Array(Self.flecks(seed: seed, count: count).enumerated()), id: \.offset) { _, fleck in
+            ForEach(Array(Self.flecks(seed: seed, count: count, sidesOnly: sidesOnly).enumerated()), id: \.offset) { _, fleck in
                 Group {
                     if fleck.round {
                         Circle().fill(Self.colours[fleck.colour]).frame(width: 6, height: 6)
