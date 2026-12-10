@@ -1,0 +1,314 @@
+import Testing
+import CloudKit
+import Foundation
+@testable import PoCSquat
+
+/// Races R2: the screens' view models through the real `RaceService` on the
+/// in-memory store and a fixed step source: create, join and its refusals, a
+/// failed refresh that keeps the standings, leave and cancel.
+@MainActor
+struct RaceModelsTests {
+
+    private let now = Date(timeIntervalSince1970: 2_000_000_000)
+    private let hour: TimeInterval = 3_600
+
+    private final class NoSuspensions: CommunitySuspensionStore {
+        var list: [Suspension] = []
+        func suspensions() async throws -> [Suspension] { list }
+    }
+
+    private struct Steps: RaceStepSource {
+        var count = 0
+        func stepBuckets(from start: Date, to end: Date) async throws -> [StepBucket] {
+            count > 0 ? [StepBucket(start: start, end: start.addingTimeInterval(60), count: Double(count))] : []
+        }
+    }
+
+    /// Records what the screens asked of the environment's closures.
+    private final class Calls {
+        var deleted: [String] = []
+        var markedDeleted: [String] = []
+        var healthAsks = 0
+    }
+
+    private struct Harness {
+        let env: RaceEnvironment
+        let service: RaceService
+        let store: InMemoryRaceRecordStore
+        let calls: Calls
+    }
+
+    private static func freshDefaults() -> UserDefaults {
+        let name = "RaceModelsTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name) ?? .standard
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    private func harness(account: String = "_me", suspended: [String] = [], steps: Int = 0,
+                         store: InMemoryRaceRecordStore? = nil) -> Harness {
+        let defaults = Self.freshDefaults()
+        let moderation = CommunityModerationStore(defaults: defaults, myAccount: { account },
+                                                  notifications: NotificationCenter(), now: { self.now })
+        let suspensions = NoSuspensions()
+        suspensions.list = suspended.map { Suspension(account: $0, until: nil) }
+        let terms = Self.freshDefaults()
+        terms.set(CommunityTerms.version, forKey: CommunityTerms.acceptedVersionKey)
+        let suspensionService = SuspensionService(store: suspensions, moderation: moderation, now: { self.now },
+                                                  refreshAccount: {}, termsDefaults: terms)
+        let store = store ?? InMemoryRaceRecordStore(account: account)
+        let service = RaceService(store: store, suspensions: suspensionService, moderation: moderation,
+                                  claimName: { "BraveOtter42" }, defaults: defaults)
+        let calls = Calls()
+        let env = RaceEnvironment(
+            service: service,
+            steps: Steps(count: steps),
+            labels: RaceLabelStore(defaults: defaults),
+            isMyRace: { moderation.isMine($0.author) },
+            myName: { "BraveOtter42" },
+            deleteRecord: { id in
+                calls.deleted.append(id.recordName)
+                try await store.delete(recordName: id.recordName)
+            },
+            markDeleted: { calls.markedDeleted.append($0.recordName) },
+            requestDeletion: { _, _ in .sent },
+            askHealthAccess: { calls.healthAsks += 1 },
+            now: { self.now },
+            calendar: .current)
+        return Harness(env: env, service: service, store: store, calls: calls)
+    }
+
+    /// A race someone else made, with `racers` others in it.
+    private func othersRace(in store: InMemoryRaceRecordStore, startIn: TimeInterval = 2 * 3_600,
+                            racers: Int = 1) throws -> Race {
+        let start = now.addingTimeInterval(startIn)
+        let record = Race.newRecord(title: "Their race", emoji: "🏁", targetSteps: 20_000, startDate: start,
+                                    endDate: start.addingTimeInterval(3 * 86_400), authorName: "CalmHeron31")
+        store.insert(record, creator: "_them", createdAt: now.addingTimeInterval(-2 * 86_400))
+        let race = try #require(Race(record: record, creator: CKRecord.ID(recordName: "_them")))
+        for index in 0..<racers {
+            let entry = RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "Racer\(index)",
+                                            emoji: "🐕", now: now.addingTimeInterval(-86_400))
+            entry["steps"] = 1_000 * (index + 1)
+            store.insert(entry, creator: "_racer\(index)",
+                         createdAt: now.addingTimeInterval(-86_400 + Double(index)))
+        }
+        return race
+    }
+
+    // MARK: Create
+
+    @Test func createMakesARaceThatOpensJoined() async throws {
+        let h = harness()
+        let model = RaceCreateModel(env: h.env)
+        model.preset = .weekendRace
+        model.title = "Office race"
+        model.startDate = now.addingTimeInterval(2 * hour)
+        let race = try #require(await model.create())
+        #expect(model.failure == nil)
+        #expect(race.title == "Office race")
+        #expect(h.calls.healthAsks == 1)
+
+        let track = RaceTrackModel(recordName: race.recordName, env: h.env, race: race)
+        await track.load()
+        #expect(track.state == .racing)
+        #expect(track.isCreator && track.joiningOpen)
+        #expect(track.rows.map(\.isMine) == [true])
+    }
+
+    @Test func createSaysTheCoresProblemAndMakesNothing() async {
+        let h = harness()
+        let model = RaceCreateModel(env: h.env)
+        model.startDate = now.addingTimeInterval(60)
+        #expect(await model.create() == nil)
+        #expect(model.failure == RaceProblem.startTooSoon.errorDescription)
+        #expect(h.store.recordNames.isEmpty)
+        #expect(h.calls.healthAsks == 0)
+    }
+
+    @Test func createFailureReadsPlainly() async {
+        let h = harness()
+        h.store.failure = CKError(.serverRejectedRequest)
+        let model = RaceCreateModel(env: h.env)
+        model.startDate = now.addingTimeInterval(2 * hour)
+        #expect(await model.create() == nil)
+        #expect(model.failure == "Races aren't available yet. Try again later.")
+    }
+
+    @Test func customPresetTitleAndDefaultStart() throws {
+        let h = harness()
+        let model = RaceCreateModel(env: h.env)
+        model.preset = .custom
+        #expect(model.title == "Step race")
+        model.preset = .dayDash
+        #expect(model.title == RacePreset.dayDash.name)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let start = RaceCreateModel.defaultStart(now: now, calendar: calendar)
+        #expect(calendar.component(.hour, from: start) == 8 && calendar.component(.minute, from: start) == 0)
+        #expect(calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
+                                        to: calendar.startOfDay(for: start)).day == 1)
+    }
+
+    // MARK: Join
+
+    @Test func joinFromALinkPutsMeInTheStandings() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store, racers: 2)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        #expect(model.state == .joining)
+        #expect(model.joinRefusal == nil)
+        #expect(await model.join(emoji: "🦊"))
+        #expect(model.state == .racing)
+        #expect(h.service.joinedRaceNames == [race.recordName])
+        #expect(model.rows.count == 3)
+        #expect(model.rows.first(where: \.isMine)?.emoji == "🦊")
+    }
+
+    @Test func aMissingRaceSaysSo() async {
+        let h = harness()
+        let model = RaceTrackModel(recordName: "nope", env: h.env)
+        await model.load()
+        #expect(model.state == .missing)
+    }
+
+    @Test func aFullRaceRefuses() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store, racers: RaceRules.maxRacers)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        #expect(model.state == .joining)
+        #expect(model.joinRefusal == .full)
+        #expect(!model.joiningOpen)
+    }
+
+    @Test func aRacePastHalfwayRefuses() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store, startIn: -2 * 86_400)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        #expect(model.joinRefusal == .pastHalfway)
+        #expect(!(await model.join(emoji: "🦊")))
+        #expect(model.actionMessage == RaceJoinRefusal.pastHalfway.errorDescription)
+        #expect(model.state == .joining)
+    }
+
+    @Test func aSuspendedAccountCantJoin() async throws {
+        let h = harness(suspended: ["_me"])
+        let race = try othersRace(in: h.store)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        #expect(!(await model.join(emoji: "🦊")))
+        #expect(model.actionMessage != nil && model.actionMessage != RaceWording.fallback)
+        #expect(model.state == .joining)
+        #expect(h.service.joinedRaceNames.isEmpty)
+    }
+
+    @Test func alreadyInOnAnotherPhoneOpensTheRace() async throws {
+        let store = InMemoryRaceRecordStore(account: "_me")
+        let race = try othersRace(in: store)
+        // An entry this account made before a reinstall: this phone forgot it.
+        store.insert(RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "BraveOtter42",
+                                         emoji: "🦊", now: now), creator: "_me", createdAt: now)
+        let h = harness(store: store)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        #expect(model.state == .racing)
+        #expect(model.joinRefusal == nil)
+    }
+
+    // MARK: Refresh
+
+    @Test func refreshUploadsMyStepsOnceStarted() async throws {
+        let h = harness(steps: 4_321)
+        let race = try othersRace(in: h.store, startIn: -hour)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        #expect(await model.join(emoji: "🦊"))
+        #expect(model.rows.first(where: \.isMine)?.steps == 4_321)
+    }
+
+    @Test func aFailedRefreshKeepsTheLastStandings() async throws {
+        let h = harness(steps: 500)
+        let race = try othersRace(in: h.store, startIn: -hour, racers: 2)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        #expect(await model.join(emoji: "🦊"))
+        let before = model.rows
+        #expect(before.count == 3)
+
+        h.store.failure = CKError(.networkUnavailable)
+        await model.refresh()
+        #expect(model.rows == before)
+        #expect(model.state == .racing)
+        #expect(model.failure != nil)
+        #expect(!model.isBusy)
+
+        h.store.failure = nil
+        await model.refresh()
+        #expect(model.failure == nil)
+    }
+
+    @Test func listKeepsItsRacesWhenALoadFails() async throws {
+        let h = harness()
+        let create = RaceCreateModel(env: h.env)
+        create.startDate = now.addingTimeInterval(2 * hour)
+        _ = try #require(await create.create())
+        let list = RacesListModel(env: h.env)
+        await list.load()
+        #expect(list.upcoming.count == 1)
+        h.store.failure = CKError(.networkUnavailable)
+        await list.load()
+        #expect(list.upcoming.count == 1)
+        #expect(list.failure != nil)
+        #expect(!list.isLoading)
+    }
+
+    // MARK: Leave and cancel
+
+    @Test func leavingBeforeTheStartRemovesMyEntry() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store)
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        #expect(await model.join(emoji: "🦊"))
+        let count = h.store.recordNames.count
+        #expect(await model.leave())
+        #expect(h.store.recordNames.count == count - 1)
+        #expect(h.service.joinedRaceNames.isEmpty)
+    }
+
+    @Test func cancellingBeforeTheStartDeletesTheRaceAndMyEntry() async throws {
+        let h = harness()
+        let create = RaceCreateModel(env: h.env)
+        create.startDate = now.addingTimeInterval(2 * hour)
+        let race = try #require(await create.create())
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env, race: race)
+        await model.load()
+        #expect(model.deletionPlan == .cancel)
+        #expect(await model.deleteRace())
+        #expect(h.store.recordNames.isEmpty)
+        #expect(h.calls.markedDeleted == [race.recordName])
+        #expect(h.service.joinedRaceNames.isEmpty)
+    }
+
+    @Test func afterTheStartWithOthersInTheCreatorAsks() async throws {
+        let store = InMemoryRaceRecordStore(account: "_me")
+        let h = harness(store: store)
+        let create = RaceCreateModel(env: h.env)
+        create.startDate = now.addingTimeInterval(2 * hour)
+        let race = try #require(await create.create())
+        store.insert(RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "Racer0", emoji: "🐕",
+                                         now: now), creator: "_racer0", createdAt: now)
+        let later = RaceEnvironment(service: h.env.service, steps: h.env.steps, labels: h.env.labels,
+                                    isMyRace: h.env.isMyRace, myName: h.env.myName,
+                                    deleteRecord: h.env.deleteRecord, markDeleted: h.env.markDeleted,
+                                    requestDeletion: h.env.requestDeletion,
+                                    askHealthAccess: h.env.askHealthAccess,
+                                    now: { self.now.addingTimeInterval(3 * self.hour) })
+        let model = RaceTrackModel(recordName: race.recordName, env: later, race: race)
+        await model.load()
+        #expect(model.deletionPlan == .request(others: 1))
+    }
+}
