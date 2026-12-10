@@ -68,6 +68,24 @@ final class RaceRematchModel {
         RaceFinishMemory(defaults: env.labels.defaults).setRematch(made.recordName, of: race.recordName)
         return made
     }
+
+    /// Forgets the rematch remembered for `race` when its race is definitely
+    /// gone (deleted or cancelled: the fetch finds nothing), so Rematch is
+    /// offered again. A failed fetch (offline) keeps it. True when it forgot.
+    func forgetMissingRematch(of race: Race) async -> Bool {
+        let memory = RaceFinishMemory(defaults: env.labels.defaults)
+        guard let name = memory.rematch(of: race.recordName) else { return false }
+        let found: Race?
+        do {
+            found = try await env.service.fetchRace(recordName: name)
+        } catch {
+            return false
+        }
+        // Only the entry that was checked, and only when nothing was found.
+        guard found == nil, memory.rematch(of: race.recordName) == name else { return false }
+        memory.clearRematch(of: race.recordName)
+        return true
+    }
 }
 
 // MARK: - Result screen
@@ -116,8 +134,12 @@ struct RaceResultView: View {
                 .padding(.horizontal, WktSpacing.screen)
                 .padding(.vertical, 8)
             }
-            .refreshable { await model.refresh() }
+            .refreshable {
+                await model.refresh()
+                await checkRematch()
+            }
         }
+        .task(id: model.race?.recordName) { await checkRematch() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("race.result.root")
         .navigationTitle("Result")
@@ -197,6 +219,10 @@ struct RaceResultView: View {
                                             .foregroundColor(racer.isMine ? .earthOrange : .earthCream)
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
+                                    Text(RaceResultWording.podiumFigure(step))
+                                        .font(.wktLabel.monospacedDigit())
+                                        .foregroundColor(.earthMuted)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                         }
@@ -253,7 +279,7 @@ struct RaceResultView: View {
                 if step.racers.count > 3 {
                     Text("+\(step.racers.count - 3) more").font(.wktLabel).foregroundColor(.earthMuted)
                 }
-                Text(RaceWording.steps(step.racers.first?.steps ?? 0))
+                Text(RaceResultWording.podiumFigure(step))
                     .font(.wktLabel.monospacedDigit())
                     .foregroundColor(.earthMuted)
                     .lineLimit(1)
@@ -349,7 +375,7 @@ struct RaceResultView: View {
                     .accessibilityIdentifier("race.result.share")
                 }
             }
-        } else if result.mine != nil, result.kind != .nobodyJoined {
+        } else if let mine = result.mine, !mine.hasLeft, result.kind != .nobodyJoined {
             RaceNoticeBanner(symbol: .info, tint: .accentInfo,
                        text: "Your share card is ready once your place can't change.")
         }
@@ -421,6 +447,12 @@ struct RaceResultView: View {
         let days = "\(draft.lengthDays) day\(draft.lengthDays == 1 ? "" : "s")"
         let start = RaceShareMessage.startText(draft.startDate, now: model.env.now(), timeZone: model.env.calendar.timeZone)
         return "\"\(draft.title)\": first to \(RaceWording.steps(draft.targetSteps)) within \(days), starting \(start). Then send the link to the racers you want back."
+    }
+
+    /// A rematch deleted or cancelled since: forget it, offer Rematch again.
+    private func checkRematch() async {
+        guard let race = model.race, await rematch.forgetMissingRematch(of: race) else { return }
+        memoryTick += 1
     }
 
     private func startRematch() {

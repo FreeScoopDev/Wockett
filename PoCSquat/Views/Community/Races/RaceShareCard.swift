@@ -226,13 +226,9 @@ struct RaceShareCard: View {
 /// Gold, silver and bronze from the app's palette, as the challenge
 /// leaderboard uses them; muted past 3rd.
 enum RaceMedal {
+    /// The design system's podium colour (`Color.podium`), muted after 3rd.
     static func tint(_ place: Int) -> Color {
-        switch place {
-        case 1: return .accentNotice
-        case 2: return .earthMuted
-        case 3: return .earthOrange
-        default: return .earthMuted
-        }
+        Color.podium(place) ?? .earthMuted
     }
 
     static func name(_ place: Int) -> String? {

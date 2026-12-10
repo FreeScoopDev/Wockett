@@ -62,6 +62,14 @@ struct RaceFinishMemory {
         defaults.set(all, forKey: Self.rematchKey)
     }
 
+    /// Forgets the rematch started from `recordName` (it was deleted or
+    /// cancelled), so Rematch is offered again.
+    func clearRematch(of recordName: String) {
+        var all = defaults.dictionary(forKey: Self.rematchKey) as? [String: String] ?? [:]
+        guard all.removeValue(forKey: recordName) != nil else { return }
+        defaults.set(all, forKey: Self.rematchKey)
+    }
+
     private var celebrated: [String] {
         defaults.stringArray(forKey: Self.celebratedKey) ?? []
     }
@@ -69,10 +77,14 @@ struct RaceFinishMemory {
 
 enum RaceCelebration {
     /// Whether the finish moment plays now: there is a result the viewer
-    /// raced in (they crossed the line, or the race ended with a result) and
-    /// this phone hasn't shown it for this race before.
+    /// raced in and still races in (not left on another phone), and this
+    /// phone hasn't shown it for this race before. Crossing the line while
+    /// others race plays it at once (it names no place); an ended race only
+    /// once the viewer's place can't change, so a provisional "You won!"
+    /// never plays and then turns into 2nd when a late phone syncs.
     static func isDue(_ result: RaceResult?, recordName: String, memory: RaceFinishMemory) -> Bool {
-        guard let result, result.mine != nil, result.kind != .nobodyJoined else { return false }
+        guard let result, let mine = result.mine, !mine.hasLeft, result.kind != .nobodyJoined else { return false }
+        guard result.kind == .stillRacing || result.myPlaceSettled else { return false }
         return !memory.hasCelebrated(recordName)
     }
 }

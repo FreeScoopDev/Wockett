@@ -75,7 +75,8 @@ struct RaceResultTests {
         #expect(result.order.map(\.place) == [1, 2, 2, 4])
         #expect(result.mine?.timeTaken == 2 * day)
         #expect(RaceResultWording.title(result) == "You won!")
-        #expect(RaceResultWording.spokenPodium(result.podium) == "1st, You. 2nd, tied, Ann and Bo.")
+        #expect(RaceResultWording.spokenPodium(result.podium, locale: us)
+                == "1st, You, finished in 2 days. 2nd, tied, Ann and Bo, 15,000 steps.")
     }
 
     @Test func aTieForFirstSaysSo() throws {
@@ -125,8 +126,11 @@ struct RaceResultTests {
         #expect(RaceResultWording.status(provisional, standings: before.standings)
                 == "Provisional: waiting for 1 racer to sync.")
         #expect(RaceResultWording.title(provisional) == "You won!")
-        // Ann synced before my finish: my place could still change, so no card.
+        // Ann synced before my finish: my place could still change, so no
+        // card and no "You won!" celebration that could turn into 2nd.
         #expect(!provisional.offersShareCard)
+        let memory = RaceFinishMemory(defaults: Self.freshDefaults())
+        #expect(!RaceCelebration.isDue(provisional, recordName: r.recordName, memory: memory))
 
         // Ann's phone syncs: she had finished earlier.
         let after = build(r, [
@@ -138,6 +142,7 @@ struct RaceResultTests {
         #expect(RaceResultWording.status(final, standings: after.standings) == "Final result.")
         #expect(RaceResultWording.title(final) == "You finished 2nd")
         #expect(final.offersShareCard)
+        #expect(RaceCelebration.isDue(final, recordName: r.recordName, memory: memory))
     }
 
     @Test func myPlaceSettlesOnceEveryoneSyncedAfterMyFinish() throws {
@@ -153,6 +158,49 @@ struct RaceResultTests {
         #expect(!result.isFinal)
         #expect(result.myPlaceSettled)
         #expect(result.offersShareCard)
+        // Settled before the race is final: the celebration may play.
+        #expect(RaceCelebration.isDue(result, recordName: r.recordName,
+                                      memory: RaceFinishMemory(defaults: Self.freshDefaults())))
+    }
+
+    @Test func aRaceILeftOnAnotherPhoneOffersNoCelebrationCardOrRematch() throws {
+        // Ended and final; my entry says I left on day 1 (another phone).
+        let r = try race(start: now.addingTimeInterval(-5 * day))
+        let built = build(r, [
+            entry("Me", 6_000, in: r, left: r.startDate.addingTimeInterval(day)),
+            entry("Ann", 14_000, in: r), entry("Bo", 9_000, in: r)
+        ])
+        let result = try #require(built.result)
+        #expect(result.isFinal && result.myPlaceSettled && result.mine?.hasLeft == true)
+        #expect(!result.offersShareCard)
+        #expect(!result.offersRematch)
+        #expect(!RaceCelebration.isDue(result, recordName: r.recordName,
+                                       memory: RaceFinishMemory(defaults: Self.freshDefaults())))
+        #expect(RaceShareCardContent.make(result: result, race: r, standings: built.standings, now: now) == nil)
+    }
+
+    @Test func finishersReadByTheirTimeAndOthersByTheirSteps() throws {
+        // Final: Ann finished first in fewer steps than my running total;
+        // Bo never finished.
+        let r = try race(start: now.addingTimeInterval(-6 * day), days: 3, target: 20_000)
+        let built = build(r, [
+            entry("Ann", 20_000, in: r, finished: r.startDate.addingTimeInterval(day + 20 * hour + 5 * 60)),
+            entry("Me", 23_100, in: r, finished: r.startDate.addingTimeInterval(2 * day + 7 * hour + 53 * 60)),
+            entry("Bo", 14_000, in: r)
+        ])
+        let result = try #require(built.result)
+        #expect(result.podium.map(\.place) == [1, 2, 3])
+        // The podium shows what decided each place, never a bigger total under a lower place.
+        #expect(result.podium.map { RaceResultWording.podiumFigure($0, locale: us) } == ["1 d 20 h", "2 d 7 h", "14,000 steps"])
+        #expect(RaceResultWording.spokenPodium(result.podium, locale: us)
+                == "1st, Ann, finished in 1 day 20 hours 5 minutes. 2nd, You, finished in 2 days 7 hours 53 minutes. 3rd, Bo, 14,000 steps.")
+        let mine = try #require(result.mine)
+        #expect(RaceResultWording.racerDetail(mine, locale: us) == "Finished in 2 d 7 h 53 min · 23,100 steps now")
+        #expect(RaceResultWording.spoken(mine, tied: false, locale: us)
+                == "2nd, You, finished in 2 days 7 hours 53 minutes, 23,100 steps now")
+        let bo = try #require(result.order.last)
+        #expect(RaceResultWording.racerDetail(bo, locale: us) == "14,000 steps")
+        #expect(RaceResultWording.spoken(bo, tied: false, locale: us) == "3rd, Bo, 14,000 steps")
     }
 
     @Test func crossingTheLineWhileOthersRaceIsAResultStillRacing() throws {
@@ -211,6 +259,12 @@ struct RaceResultTests {
         #expect(RaceResultWording.timeTaken(-30) == "under a minute")
         #expect(RaceResultWording.spokenTimeTaken(day + hour + 60) == "1 day 1 hour 1 minute")
         #expect(RaceResultWording.spokenTimeTaken(2 * day + 2 * hour) == "2 days 2 hours")
+        // One split under every race time.
+        let split = RaceWording.split(2 * day + 4 * hour + 12 * 60 + 59)
+        #expect(split.days == 2 && split.hours == 4 && split.minutes == 12)
+        let negative = RaceWording.split(-5)
+        #expect(negative.days == 0 && negative.hours == 0 && negative.minutes == 0)
+        #expect(RaceWording.span(2 * day + 4 * hour + 12 * 60) == "2 d 4 h")
     }
 
     // MARK: Rematch
@@ -278,6 +332,19 @@ struct RaceResultTests {
         #expect(RaceFinishMemory(defaults: defaults).rematch(of: old.recordName) == made.recordName)
         // The invitation carries the new link, as every race's does.
         #expect(RaceShareMessage.text(for: made, isCreator: true).contains("/r/?id=\(made.recordName)"))
+
+        // Still there: kept.
+        #expect(!(await model.forgetMissingRematch(of: old)))
+        #expect(RaceFinishMemory(defaults: defaults).rematch(of: old.recordName) == made.recordName)
+        // Cancelled, but this phone is offline: a failed fetch is no answer, so kept.
+        try await service.deleteRace(made, now: now)
+        store.failure = CKError(.networkUnavailable)
+        #expect(!(await model.forgetMissingRematch(of: old)))
+        #expect(RaceFinishMemory(defaults: defaults).rematch(of: old.recordName) == made.recordName)
+        // Back online: definitely gone, so forgotten and Rematch is offered again.
+        store.failure = nil
+        #expect(await model.forgetMissingRematch(of: old))
+        #expect(RaceFinishMemory(defaults: defaults).rematch(of: old.recordName) == nil)
     }
 
     private final class NoSuspensions: CommunitySuspensionStore {

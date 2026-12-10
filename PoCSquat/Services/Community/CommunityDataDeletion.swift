@@ -81,7 +81,7 @@ enum CommunityDataDeletion {
 
     static let title = "Delete my community data"
     static let confirmTitle = "Delete all your community data?"
-    static let confirmMessage = "This removes everything you shared in Community, for everyone: routes, posts, challenge and race entries, challenges only you are in, races that haven't started or only you are in, likes and Wocketts, and your community name. Your walks and pets stay. It can't be undone."
+    static let confirmMessage = "This removes everything you shared in Community, for everyone: routes, posts, challenge and race entries, challenges only you are in, races that haven't started or only you are in, likes and Wocketts, and your community name. Race labels and finishes kept on this iPhone go too. Your walks and pets stay. It can't be undone."
     static let explanation = "Deletes everything your iCloud account shared in Community. Your walks, pets and routes on this iPhone stay."
     /// "Trail nominations" is "Nominate this trail"; "trail suggestions" is
     /// kept for the later "suggest a missing trail" (terms patch, 2026-10-15).
@@ -274,6 +274,10 @@ struct CommunityDataDeletionRun {
         }
         // Votes are gone; the one-time catch-up must never send them again.
         defaults.set(true, forKey: UnsentVoteCatchUp.doneKey)
+        // Races' memory on this phone: private labels, celebrations shown, rematches started.
+        for key in [RaceLabelStore.key, RaceFinishMemory.celebratedKey, RaceFinishMemory.rematchKey] {
+            defaults.removeObject(forKey: key)
+        }
         return report
     }
 

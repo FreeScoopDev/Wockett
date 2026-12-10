@@ -555,14 +555,7 @@ private struct LeaderboardRow: View {
 
     private var progress: Double { challenge.progress(for: participant.steps) }
     /// Gold, silver and bronze for the podium, from the app's palette.
-    private var podiumTint: Color? {
-        switch rank {
-        case 1: return .accentNotice
-        case 2: return .earthMuted
-        case 3: return .earthOrange
-        default: return nil
-        }
-    }
+    private var podiumTint: Color? { Color.podium(rank) }
 
     var body: some View {
         HStack(spacing: 12) {

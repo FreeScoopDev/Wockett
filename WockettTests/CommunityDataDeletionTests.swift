@@ -309,6 +309,22 @@ struct CommunityDataDeletionTests {
         #expect((d.dictionary(forKey: RaceService.joinedKey) as? [String: String]) == [:])
     }
 
+    @Test("Race labels, celebrations and rematches kept on this phone are cleared, and the confirmation says so")
+    func raceMemoryCleared() async {
+        let d = defaults()
+        RaceLabelStore(defaults: d).setLabel("Sam from work", for: "_ann")
+        let memory = RaceFinishMemory(defaults: d)
+        memory.markCelebrated("r1")
+        memory.setRematch("r2", of: "r1")
+        _ = await runner(FakeStore(), d).run()
+        #expect(d.object(forKey: RaceLabelStore.key) == nil)
+        #expect(d.object(forKey: RaceFinishMemory.celebratedKey) == nil)
+        #expect(d.object(forKey: RaceFinishMemory.rematchKey) == nil)
+        #expect(!memory.hasCelebrated("r1") && memory.rematch(of: "r1") == nil)
+        #expect(RaceLabelStore(defaults: d).label(for: "_ann") == nil)
+        #expect(CommunityDataDeletion.confirmMessage.contains("Race labels and finishes kept on this iPhone go too."))
+    }
+
     @Test("RaceDeletion.plan: an entry of unknown account, or a racer who left, counts as someone else's")
     func racePlanUnknownAndLeft() throws {
         let start = Date(timeIntervalSince1970: 2_000_000_000)
