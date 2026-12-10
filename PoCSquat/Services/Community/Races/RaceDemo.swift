@@ -74,7 +74,8 @@ enum RaceDemo {
                                   claimName: { myName }, defaults: defaults)
         let labels = RaceLabelStore(defaults: defaults)
         labels.setLabel("Sam from work", for: "_demo_b")
-        let steps = FixedSteps(byStart: seed(store: store, defaults: defaults, now: now))
+        let steps = RaceDemoFinish.Steps(base: FixedSteps(byStart: seed(store: store, defaults: defaults, now: now)),
+                                         spreads: RaceDemoFinish.spreads(now: now))
         let coordinator = RaceSyncCoordinator(
             service: service, steps: steps,
             notifications: NotificationService(center: SilentNotificationCenter(), defaults: defaults),
@@ -161,6 +162,7 @@ enum RaceDemo {
         entry(joinRaceName, "b", name: "CalmFinch8", emoji: "🐝", steps: 0, syncedAgo: hour, creator: "_demo_b")
         entry(joinRaceName, "a", name: "BraveOtter42", emoji: "🐢", steps: 0, syncedAgo: 2 * hour, creator: "_demo_a")
 
+        RaceDemoFinish.seed(store: store, me: me, myName: myName, joined: &joined, now: now)
         defaults.set(joined, forKey: RaceService.joinedKey)
         return mySteps
     }
