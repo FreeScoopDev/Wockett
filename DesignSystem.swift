@@ -191,6 +191,18 @@ extension Color {
             : UIColor(red: 0.42, green: 0.52, blue: 0.88, alpha: 1)
     })
 
+    /// Gold, silver and bronze for places 1 to 3 (a challenge's
+    /// leaderboard, a race's podium and medals), from the palette above;
+    /// nil after 3rd.
+    static func podium(_ place: Int) -> Color? {
+        switch place {
+        case 1: return .accentNotice
+        case 2: return .earthMuted
+        case 3: return .earthOrange
+        default: return nil
+        }
+    }
+
 }
 
 // MARK: - Typography (2026-09-30 redesign)

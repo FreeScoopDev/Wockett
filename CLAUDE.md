@@ -390,6 +390,31 @@ way unless there's a strong reason; adding the first one is a real decision.
   Create/join call `didJoin`, leave/cancel `didLeave`, the track menu's
   per-race mute `setMuted`, data deletion `forgetAll()`; `labelFor` reads
   `RaceLabelStore`.
+  R4 (2026-12-10) adds the finish. `RaceResult.swift` (`RaceResult.make`,
+  built from the core's standings and `RaceRacerRow`s; podium steps, the
+  full order, `offersShareCard` once the viewer's place is settled,
+  `RaceResultWording`), `RaceRematch.swift` (`RaceRematch.draft`: the
+  preset read back from target and length, start tomorrow 8:00;
+  `RaceFinishMemory`: UserDefaults `wkt_raceCelebrated_v1` and
+  `wkt_raceRematches_v1`, on the labels' defaults; `RaceCelebration.isDue`)
+  and, in the views folder, `RaceResultView.swift` (the result screen,
+  `RaceRematchModel` on top of `RaceCreateModel`, `RaceResultLink` on the
+  track, the `raceFinishMoment` modifier, `RaceMedalMark`,
+  `RaceFinishedPlaceMark` on the Races screen), `RaceCelebrationView.swift`
+  and `RaceShareCard.swift` (`RaceShareCardContent`, the card drawn only from
+  it; rendered like `RecapCard`, 1080 × 1440, image alone). A race "went
+  final" when `RaceStandings.isFinal` turns true (`RaceResult.isFinal`).
+  Seed races `demo-won`, `demo-provisional`, `demo-nofinish`, `demo-alone`
+  (`RaceDemoFinish.swift`). Identifiers: `race.result` (the track's link),
+  `race.result.root`, `.title`, `.status`, `.podium`, `.row`, `.card`,
+  `.share`, `.rematch`, `.rematchOpen`, `race.celebration` (with `.result`
+  and `.close`) and `races.place`.
+  **The hub pushes the Races screen through `RacesListDestination`**
+  (Equatable). A plain `RacesListView` there made a race link loop: the
+  Races screen pushes the race during its own push, the stack re-runs the
+  destination closure on every update while a push animates, and a new
+  `RacesListView` (model made in `init`) always differs, so its body ran
+  again without end and the screen stopped taking taps.
   R7 (feat/races-watch) puts the race that matters on the watch:
   `RaceSyncCoordinator.onRaceView` (set at launch) hands every race view,
   and every race it lets go through `finish` (nil), with whether my steps
