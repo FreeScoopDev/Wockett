@@ -54,7 +54,12 @@ struct RacesListView: View {
                 .padding(.horizontal, WktSpacing.screen)
                 .padding(.vertical, 8)
             }
-            .refreshable { await model.load() }
+            .refreshable {
+                // A link that failed to open is tried again only here, never
+                // because the screen reappeared (`RacesListModel.openLink`).
+                await openLink(retry: true)
+                await model.load()
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("races.root")
@@ -85,17 +90,22 @@ struct RacesListView: View {
                 didHandleStart = true
                 creating = true
             }
-            if let openRaceID {
-                switch await model.openLink(openRaceID) {
-                case .open(let race)?: opened = RaceOpen(recordName: openRaceID, race: race, justCreated: false)
-                case .notice(let text)?: notice = text
-                case nil: break
-                }
-            }
+            await openLink(retry: false)
             await model.load()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.load() } }
+        }
+    }
+
+    private func openLink(retry: Bool) async {
+        guard let openRaceID else { return }
+        switch await model.openLink(openRaceID, retry: retry) {
+        case .open(let race)?:
+            notice = nil
+            opened = RaceOpen(recordName: openRaceID, race: race, justCreated: false)
+        case .notice(let text)?: notice = text
+        case nil: break
         }
     }
 

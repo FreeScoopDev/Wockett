@@ -207,12 +207,13 @@ protocol RaceServicing: AnyObject {
     func isMine(_ entry: RaceEntry) -> Bool
     /// The creator's Cancel / Delete: deletes the race record, then this
     /// account's entries in it (best effort), and this phone forgets the race.
-    /// Whether the creator may (`RaceDeletion.plan`) is the caller's check.
+    /// The caller checks `RaceDeletion.plan` first; from the start on this
+    /// also reads the entries afresh and throws
+    /// `RaceDeletionRefusal.othersJoined` (deleting nothing) when anyone
+    /// else's entry is there, so a join the creator hasn't seen yet still counts.
     func deleteRace(_ race: Race, now: Date) async throws
     /// This phone stops remembering the race. Nothing is uploaded or deleted.
     func forgetJoin(raceRecordName: String)
-    /// This phone forgets every race it remembers.
-    func forgetAllJoins()
 }
 
 extension RaceServicing {
@@ -427,16 +428,26 @@ final class RaceService: RaceServicing {
         defaults.set(joined, forKey: Self.joinedKey)
     }
 
-    func forgetAllJoins() {
-        defaults.removeObject(forKey: Self.joinedKey)
-    }
-
     // MARK: Delete (slice R2)
 
     func deleteRace(_ race: Race, now: Date) async throws {
         // Read who is mine before the race goes: an entry left behind belongs
-        // to a race nobody can open.
-        var mine = Set((try? await readEntries(for: race, now: now))?.filter(isMine).map(\.id.recordName) ?? [])
+        // to a race nobody can open. From the start on, the read must succeed:
+        // someone may have joined since the creator's screen last refreshed,
+        // and a started race with others in it is not the creator's to delete
+        // (`RaceDeletion`). Hidden and left entries are someone else's too.
+        let entries: [RaceEntry]?
+        if now >= race.startDate {
+            let read = try await readEntries(for: race, now: now)
+            if read.contains(where: { !isMine($0) }) {
+                let others = RaceRoster.racers(read).filter { !isMine($0) }.count
+                throw RaceDeletionRefusal.othersJoined(others: max(others, 1))
+            }
+            entries = read
+        } else {
+            entries = try? await readEntries(for: race, now: now)
+        }
+        var mine = Set((entries ?? []).filter(isMine).map(\.id.recordName))
         if let remembered = joinedEntries[race.recordName] { mine.insert(remembered) }
         try await store.delete(recordName: race.recordName)
         for name in mine.sorted() { try? await store.delete(recordName: name) }
@@ -454,6 +465,18 @@ final class RaceService: RaceServicing {
     static func forgetJoins(entryRecordNames: Set<String>, in defaults: UserDefaults) {
         let joined = (defaults.dictionary(forKey: joinedKey) as? [String: String]) ?? [:]
         defaults.set(joined.filter { !entryRecordNames.contains($0.value) }, forKey: joinedKey)
+    }
+}
+
+/// `deleteRace` refused: the race has started and others are in it, so the
+/// creator asks the Wockett team instead (`RaceDeletion.Plan.request`).
+enum RaceDeletionRefusal: LocalizedError, Equatable {
+    case othersJoined(others: Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .othersJoined(let others): RaceDeletion.requestMessage(others: others)
+        }
     }
 }
 

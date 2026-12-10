@@ -90,26 +90,33 @@ final class RacesListModel {
         case notice(String)
     }
 
-    /// Set once a link has been handled, so the race it opened is not pushed
-    /// again each time this screen reappears (popping back, Leave, Cancel).
-    private(set) var didOpenLink = false
+    /// Where the race link stands. Once a link was tried it is never tried
+    /// again just because this screen reappeared (popping back from any race,
+    /// Leave, Cancel): only pull to refresh retries one that failed.
+    enum LinkState: Equatable {
+        case untried
+        case handled
+        /// The fetch failed or was cancelled: pull to refresh tries again.
+        case failed
+    }
 
-    /// The race a link names, once per screen: nil when it was handled
-    /// already. Marked handled before the fetch; a failed fetch clears the
-    /// mark so the next appearance tries again.
-    func openLink(_ recordName: String) async -> LinkOutcome? {
-        guard !didOpenLink else { return nil }
-        didOpenLink = true
+    private(set) var linkState: LinkState = .untried
+
+    /// The race a link names: on the screen's first appearance, or with
+    /// `retry` (pull to refresh) after a failed try. Nil otherwise.
+    func openLink(_ recordName: String, retry: Bool = false) async -> LinkOutcome? {
+        guard linkState == .untried || (retry && linkState == .failed) else { return nil }
+        linkState = .handled
         do {
             let found = try await RaceSync.bounded(env) { [env] in
                 try await env.service.fetchRace(recordName: recordName)
             }
             return found.map(LinkOutcome.open) ?? .notice(RaceWording.missing)
         } catch is CancellationError {
-            didOpenLink = false
+            linkState = .failed
             return nil
         } catch {
-            didOpenLink = false
+            linkState = .failed
             return .notice("Couldn't open that race. \(RaceWording.failure(error))")
         }
     }
@@ -220,12 +227,16 @@ final class RaceTrackModel {
     }
 
     /// Reads my steps, uploads them, fetches the others. A failure keeps the
-    /// standings already shown and says so in one line.
-    func refresh() async {
+    /// standings already shown and says so in one line. `fresh` after a
+    /// change of this phone's (`RaceSync.refresh`): never a refresh that
+    /// started before it.
+    func refresh(fresh: Bool = false) async {
         guard let race else { return }
         do {
-            let fresh = try await RaceSync.bounded(env) { [env] in try await RaceSync.refresh(race, env: env) }
-            apply(fresh)
+            let latest = try await RaceSync.bounded(env) { [env] in
+                try await RaceSync.refresh(race, env: env, fresh: fresh)
+            }
+            apply(latest)
             failure = nil
         } catch is CancellationError {
             // Left the screen mid-refresh: not a failure; what's shown stays.
@@ -256,14 +267,14 @@ final class RaceTrackModel {
         await env.askHealthAccess()
         do {
             _ = try await RaceSync.bounded(env) { [env] in try await env.service.join(race, emoji: emoji, now: env.now()) }
-            await refresh()
+            await refresh(fresh: true)
             state = .racing
             return true
         } catch RaceJoinRefusal.alreadyJoined {
             // This account is in already (a reinstall, another phone): open
             // the race, with this phone remembering it so updates resume.
             _ = try? await RaceSync.bounded(env) { [env] in try await env.service.restoreJoins() }
-            await refresh()
+            await refresh(fresh: true)
             state = .racing
             return true
         } catch {
@@ -294,20 +305,33 @@ final class RaceTrackModel {
                                  now: env.now())
     }
 
+    /// What Cancel / Delete came to.
+    enum DeletionOutcome: Equatable {
+        case deleted
+        /// Others joined after this screen last looked: offer the request
+        /// instead (the standings are refreshed so the button says so too).
+        case askInstead(others: Int)
+        /// Nothing deleted; the reason is in `actionMessage`.
+        case failed
+    }
+
     /// Cancels or deletes the race (`RaceServicing.deleteRace`: the race
-    /// record, then my entry). True once it is gone.
+    /// record, then my entry).
     @discardableResult
-    func deleteRace() async -> Bool {
-        guard let race, isCreator, !isBusy else { return false }
+    func deleteRace() async -> DeletionOutcome {
+        guard let race, isCreator, !isBusy else { return .failed }
         isBusy = true
         defer { isBusy = false }
         do {
             try await RaceSync.bounded(env) { [env] in try await env.service.deleteRace(race, now: env.now()) }
             env.markDeleted(race.id)
-            return true
+            return .deleted
+        } catch RaceDeletionRefusal.othersJoined(let others) {
+            await refresh(fresh: true)
+            return .askInstead(others: others)
         } catch {
             actionMessage = RaceWording.failure(error)
-            return false
+            return .failed
         }
     }
 

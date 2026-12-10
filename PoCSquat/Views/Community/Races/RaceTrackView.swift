@@ -364,9 +364,15 @@ struct RaceTrackView: View {
     }
 
     private func deleteRace() async {
-        if await model.deleteRace() {
+        switch await model.deleteRace() {
+        case .deleted:
             onGone(model.recordName)
             dismiss()
+        case .askInstead(let others):
+            // Someone joined since this screen last looked: ask instead.
+            confirmDeletion = .request(others: others)
+        case .failed:
+            break
         }
     }
 

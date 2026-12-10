@@ -45,7 +45,8 @@ struct RaceModelsTests {
     }
 
     private func harness(account: String = "_me", suspended: [String] = [], steps: Int = 0,
-                         store: InMemoryRaceRecordStore? = nil, stepSource: RaceStepSource? = nil) -> Harness {
+                         store: InMemoryRaceRecordStore? = nil, stepSource: RaceStepSource? = nil,
+                         recordStore: RaceRecordStore? = nil) -> Harness {
         let defaults = Self.freshDefaults()
         let moderation = CommunityModerationStore(defaults: defaults, myAccount: { account },
                                                   notifications: NotificationCenter(), now: { self.now })
@@ -56,7 +57,7 @@ struct RaceModelsTests {
         let suspensionService = SuspensionService(store: suspensions, moderation: moderation, now: { self.now },
                                                   refreshAccount: {}, termsDefaults: terms)
         let store = store ?? InMemoryRaceRecordStore(account: account)
-        let service = RaceService(store: store, suspensions: suspensionService, moderation: moderation,
+        let service = RaceService(store: recordStore ?? store, suspensions: suspensionService, moderation: moderation,
                                   claimName: { "BraveOtter42" }, defaults: defaults)
         let calls = Calls()
         let env = RaceEnvironment(
@@ -282,7 +283,7 @@ struct RaceModelsTests {
         let model = RaceTrackModel(recordName: race.recordName, env: h.env, race: race)
         await model.load()
         #expect(model.deletionPlan == .cancel)
-        #expect(await model.deleteRace())
+        #expect(await model.deleteRace() == .deleted)
         #expect(h.store.recordNames.isEmpty)
         #expect(h.calls.markedDeleted == [race.recordName])
         #expect(h.service.joinedRaceNames.isEmpty)
@@ -307,6 +308,27 @@ struct RaceModelsTests {
         #expect(model.deletionPlan == .request(others: 1))
     }
 
+    @Test func deletingAfterSomeoneJoinedSinceTheLastLookOffersTheRequest() async throws {
+        let store = InMemoryRaceRecordStore(account: "_me")
+        let h = harness(store: store)
+        let create = RaceCreateModel(env: h.env)
+        create.startDate = now.addingTimeInterval(2 * hour)
+        let race = try #require(await create.create())
+        var later = h.env
+        later.now = { self.now.addingTimeInterval(3 * self.hour) }
+        let model = RaceTrackModel(recordName: race.recordName, env: later, race: race)
+        await model.load()
+        #expect(model.deletionPlan == .delete)
+        // Someone joins after this screen looked.
+        store.insert(RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "Racer0", emoji: "🐕",
+                                         now: now), creator: "_racer0", createdAt: now)
+        #expect(await model.deleteRace() == .askInstead(others: 1))
+        #expect(store.recordNames.contains(race.recordName))
+        #expect(h.calls.markedDeleted.isEmpty)
+        #expect(model.deletionPlan == .request(others: 1), "the screen now offers the request")
+        #expect(model.actionMessage == nil)
+    }
+
     // MARK: Links, overlaps, cancellation (critic run 1)
 
     @Test func aLinkOpensItsRaceOnceNotOnEveryAppearance() async throws {
@@ -322,7 +344,7 @@ struct RaceModelsTests {
         #expect(await list.openLink(race.recordName) == nil)
     }
 
-    @Test func aLinkThatFailedToLoadIsTriedAgain() async throws {
+    @Test func aLinkThatFailedToLoadIsTriedAgainOnlyByPullToRefresh() async throws {
         let h = harness()
         let race = try othersRace(in: h.store)
         let list = RacesListModel(env: h.env)
@@ -331,12 +353,16 @@ struct RaceModelsTests {
             Issue.record("a failed fetch says so")
             return
         }
-        #expect(!list.didOpenLink)
+        #expect(list.linkState == .failed)
         h.store.failure = nil
-        guard case .open? = await list.openLink(race.recordName) else {
-            Issue.record("the next appearance opens it")
+        // Back from another race: the screen reappears, the link stays put.
+        #expect(await list.openLink(race.recordName) == nil)
+        guard case .open? = await list.openLink(race.recordName, retry: true) else {
+            Issue.record("pull to refresh opens it")
             return
         }
+        #expect(await list.openLink(race.recordName, retry: true) == nil, "opened once only")
+        #expect(await list.openLink(race.recordName) == nil)
     }
 
     @Test func aLinkToARaceThatIsGoneSaysSoOnce() async {
@@ -440,5 +466,83 @@ struct RaceModelsTests {
         _ = try await second.value
         #expect(gate.reads == 1)
         #expect(saves == 1)
+    }
+
+    /// Holds the first entries read after `armed` (returning what it read
+    /// before the hold), and says when one is waiting.
+    private final class GatedEntries: RaceRecordStore {
+        let inner: InMemoryRaceRecordStore
+        var armed = false
+        private var waiting: CheckedContinuation<Void, Never>?
+        private var heldWaiter: CheckedContinuation<Void, Never>?
+        init(_ inner: InMemoryRaceRecordStore) { self.inner = inner }
+        func entries(raceRecordName: String) async throws -> [RaceStoredRecord] {
+            let read = try await inner.entries(raceRecordName: raceRecordName)
+            if armed {
+                armed = false
+                await withCheckedContinuation { c in
+                    waiting = c
+                    heldWaiter?.resume()
+                    heldWaiter = nil
+                }
+            }
+            return read
+        }
+        func held() async {
+            if waiting != nil { return }
+            await withCheckedContinuation { heldWaiter = $0 }
+        }
+        func release() { waiting?.resume(); waiting = nil }
+        func save(_ record: CKRecord) async throws -> RaceStoredRecord { try await inner.save(record) }
+        func fetch(recordName: String) async throws -> RaceStoredRecord? { try await inner.fetch(recordName: recordName) }
+        func myEntries() async throws -> [RaceStoredRecord] { try await inner.myEntries() }
+        func delete(recordName: String) async throws { try await inner.delete(recordName: recordName) }
+    }
+
+    @Test("After a join, the joiner's refresh is never one that started before it", .timeLimit(.minutes(5)))
+    func aFreshRefreshWaitsForTheRunningOne() async throws {
+        let inner = InMemoryRaceRecordStore(account: "_me")
+        let gate = GatedEntries(inner)
+        let h = harness(store: inner, recordStore: gate)
+        let race = try othersRace(in: inner, startIn: -hour)
+        gate.armed = true
+        let before = Task { @MainActor in try await RaceSync.refresh(race, env: h.env) }
+        await gate.held()
+        _ = try await h.service.join(race, emoji: "🦊", now: now)
+        // The joiner's refresh reaches RaceSync without suspending once it
+        // starts (all on the main actor), so it meets the running refresh.
+        var started: CheckedContinuation<Void, Never>?
+        let mine = Task { @MainActor in
+            started?.resume()
+            return try await RaceSync.refresh(race, env: h.env, fresh: true)
+        }
+        await withCheckedContinuation { started = $0 }
+        gate.release()
+        let early = try await before.value
+        #expect(!early.entries.contains(where: h.service.isMine), "read before the join")
+        let after = try await mine.value
+        #expect(after.entries.contains(where: h.service.isMine))
+    }
+
+    @Test("A hung refresh times out and frees its slot for the next", .timeLimit(.minutes(5)))
+    func aHungRefreshDoesNotHoldItsSlot() async throws {
+        let gate = GatedSteps()
+        let h = harness(stepSource: gate)
+        let race = try othersRace(in: h.store, startIn: -hour)
+        _ = try await h.service.join(race, emoji: "🦊", now: now)
+        var quick = h.env
+        quick.deadline = .milliseconds(100)
+        var patient = h.env
+        patient.deadline = .seconds(60)
+        // The step read never answers; the outer bound only stops a hung test.
+        await #expect(throws: RaceSyncError.timedOut) {
+            try await RaceSync.bounded(patient) { try await RaceSync.refresh(race, env: quick) }
+        }
+        try #require(!RaceSync.isRefreshing(race, env: h.env), "a timed-out refresh keeps no slot")
+        gate.gated = false
+        let later = try await RaceSync.refresh(race, env: patient)
+        #expect(later.myTally?.steps == 900)
+        #expect(later.entries.contains(where: h.service.isMine))
+        gate.release()
     }
 }

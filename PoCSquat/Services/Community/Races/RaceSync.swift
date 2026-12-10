@@ -67,8 +67,9 @@ struct RaceSnapshot {
 
 @MainActor
 enum RaceSync {
-    /// The refresh running for each race (keyed by service and record name).
-    private static var inFlight: [String: Task<RaceSnapshot, Error>] = [:]
+    /// The refresh running for each race (keyed by service and record name),
+    /// with a token so a finished refresh clears only its own slot.
+    private static var inFlight: [String: (token: UUID, task: Task<RaceSnapshot, Error>)] = [:]
 
     /// Reads my steps, uploads my entry, fetches everyone's. No UI, no
     /// notification. A Health read that fails skips the upload and still
@@ -76,13 +77,38 @@ enum RaceSync {
     /// what it showed before. A refresh asked for while one for the same race
     /// is running joins it (pull to refresh, coming to the front and the
     /// Races list can overlap), so an entry is never saved twice at once.
-    static func refresh(_ race: Race, env: RaceEnvironment) async throws -> RaceSnapshot {
-        let key = "\(ObjectIdentifier(env.service).hashValue)/\(race.recordName)"
-        if let running = inFlight[key] { return try await running.value }
-        let task = Task { @MainActor in try await refreshNow(race, env: env) }
-        inFlight[key] = task
-        defer { inFlight[key] = nil }
+    ///
+    /// `fresh`: the caller just changed something (joined, created, left), so
+    /// a refresh that started before the change won't do: wait for it to end,
+    /// then run a new one (or join one that started after the change).
+    ///
+    /// The environment's deadline bounds the shared refresh itself, and the
+    /// refresh frees its slot when it ends, timed out included: a hung call
+    /// can't make every later refresh join it.
+    static func refresh(_ race: Race, env: RaceEnvironment, fresh: Bool = false) async throws -> RaceSnapshot {
+        let slot = key(race, env)
+        if let running = inFlight[slot] {
+            if !fresh { return try await running.task.value }
+            _ = try? await running.task.value
+            // Anything running now started after the caller's change.
+            if let newer = inFlight[slot], newer.token != running.token { return try await newer.task.value }
+        }
+        let token = UUID()
+        let task = Task { @MainActor in
+            defer { if inFlight[slot]?.token == token { inFlight[slot] = nil } }
+            return try await bounded(env) { try await refreshNow(race, env: env) }
+        }
+        inFlight[slot] = (token, task)
         return try await task.value
+    }
+
+    /// Whether a refresh of `race` holds its slot now (for tests).
+    static func isRefreshing(_ race: Race, env: RaceEnvironment) -> Bool {
+        inFlight[key(race, env)] != nil
+    }
+
+    private static func key(_ race: Race, _ env: RaceEnvironment) -> String {
+        "\(ObjectIdentifier(env.service).hashValue)/\(race.recordName)"
     }
 
     private static func refreshNow(_ race: Race, env: RaceEnvironment) async throws -> RaceSnapshot {
