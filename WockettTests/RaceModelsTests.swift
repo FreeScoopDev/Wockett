@@ -494,7 +494,9 @@ struct RaceModelsTests {
         }
         func release() { waiting?.resume(); waiting = nil }
         func save(_ record: CKRecord) async throws -> RaceStoredRecord { try await inner.save(record) }
-        func fetch(recordName: String) async throws -> RaceStoredRecord? { try await inner.fetch(recordName: recordName) }
+        func fetch(recordName: String) async throws -> RaceStoredRecord? {
+            try await inner.fetch(recordName: recordName)
+        }
         func myEntries() async throws -> [RaceStoredRecord] { try await inner.myEntries() }
         func delete(recordName: String) async throws { try await inner.delete(recordName: recordName) }
     }
