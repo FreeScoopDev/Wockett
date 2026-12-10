@@ -13,8 +13,10 @@
   work that was already there, so steps, the widget and the other nudges
   are never held up. The screens that show races arrive separately.
   When Health can't be read (the phone is locked, which is when most
-  wakes come), the phone skips its own upload but still reads the field
-  and decides pings from its last upload, so a pass isn't missed. A
+  wakes come), the phone skips its own upload but still reads the field:
+  "someone finished" and "result final" still arrive, while a pass waits
+  for the next wake that can read your steps (your last upload is usually
+  behind your real total, so it would claim passes that never happened). A
   hidden racer is never named in a ping, not even by a private label, and
   a racer who has left never "passes" you. A wake that runs out of time
   stops before uploading or pinging, so nothing arrives late from it.

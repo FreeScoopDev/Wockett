@@ -25,6 +25,9 @@ struct RaceSyncCoordinatorTests {
         var failure: Error?
         var fetchRaceCalls: [String] = []
         var fetchEntriesCalls = 0
+        /// When set, `fetchEntries` opens `entriesReached` and waits for it.
+        var entriesHold: TestGate?
+        var entriesReached: TestGate?
         var uploads: [(race: String, steps: Int, finishedAt: Date?, syncedAt: Date)] = []
 
         func createRace(_ draft: RaceDraft, racerEmoji: String, calendar: Calendar, now: Date)
@@ -36,6 +39,10 @@ struct RaceSyncCoordinatorTests {
         }
         func fetchEntries(for race: Race, now: Date) async throws -> [RaceEntry] {
             fetchEntriesCalls += 1
+            if let entriesHold {
+                await entriesReached?.open()
+                await entriesHold.wait()
+            }
             if let failure { throw failure }
             return entries[race.recordName] ?? []
         }
@@ -180,29 +187,74 @@ struct RaceSyncCoordinatorTests {
         #expect(added(h, .passed).count == 1)
     }
 
+    /// Sets Sam's entry in raceA (replacing the one there).
+    private func setSam(_ h: Harness, _ race: Race, steps: Int, finishedAt: Date? = nil) {
+        h.service.entries["raceA", default: []].removeAll { $0.account == "_sam" }
+        h.service.entries["raceA", default: []].append(other("_sam", in: race, steps: steps, finishedAt: finishedAt))
+    }
+
     /// Health is unreadable while the phone is locked, which is when most
-    /// background wakes come: nothing is uploaded, but the field is still
-    /// read and a pass is decided from my entry as last uploaded.
-    @Test func aStepReadFailureStillReadsTheFieldAndPings() async throws {
+    /// background wakes come. My row in the cloud is then stale (my real
+    /// total is usually higher), so no "passed" ping until a sync can read
+    /// my steps; a real pass pings then, once.
+    @Test func aStepReadFailureWaitsForTheNextReadableSyncToPingAPass() async throws {
         let h = harness()
         let race = try joinedRunningRace(h, others: [other("_sam", in: try makeRace("raceA", startIn: -12 * hour),
                                                            steps: 1_000)])
         mySteps(h, race, 5_000)
         await h.coordinator.syncAll(trigger: .refreshTask)
-        #expect(h.service.uploads.count == 1)
         let fetchesBefore = h.service.fetchEntriesCalls
 
-        h.service.entries["raceA", default: []].removeAll { $0.account == "_sam" }
-        h.service.entries["raceA", default: []].append(other("_sam", in: race, steps: 9_000))
+        setSam(h, race, steps: 9_000)
         h.steps.failure = Offline()
         let result = await h.coordinator.syncRace(named: "raceA", now: now.addingTimeInterval(hour))
-        guard case .stepsUnreadable(let view) = result else {
+        guard case .stepsUnreadable = result else {
             Issue.record("expected .stepsUnreadable, got \(result)"); return
         }
         #expect(h.service.uploads.count == 1, "nothing uploaded")
         #expect(h.service.fetchEntriesCalls == fetchesBefore + 1, "the field was read")
-        #expect(view.standings.mine?.entry.steps == 5_000, "my row as last uploaded")
+        #expect(added(h, .passed).isEmpty, "no pass while my steps can't be read")
+
+        // Readable again, and Sam really is ahead: one ping.
+        h.steps.failure = nil
+        await h.coordinator.syncRace(named: "raceA", now: now.addingTimeInterval(2 * hour))
         #expect(added(h, .passed).count == 1)
+    }
+
+    /// The stale row said Sam was ahead, but my real total was higher all
+    /// along: no ping, then or later.
+    @Test func aStepReadFailureNeverPingsAPassThatDidNotHappen() async throws {
+        let h = harness()
+        let race = try joinedRunningRace(h, others: [other("_sam", in: try makeRace("raceA", startIn: -12 * hour),
+                                                           steps: 1_000)])
+        mySteps(h, race, 5_000)
+        await h.coordinator.syncAll(trigger: .refreshTask)
+
+        setSam(h, race, steps: 9_000)
+        h.steps.failure = Offline()
+        await h.coordinator.syncRace(named: "raceA", now: now.addingTimeInterval(hour))
+        h.steps.failure = nil
+        mySteps(h, race, 12_000)
+        await h.coordinator.syncRace(named: "raceA", now: now.addingTimeInterval(2 * hour))
+        #expect(added(h, .passed).isEmpty)
+    }
+
+    /// "Someone finished" doesn't depend on my total: it fires anyway.
+    @Test func someoneFinishedStillPingsWhileMyStepsAreUnreadable() async throws {
+        let h = harness()
+        let race = try joinedRunningRace(h, others: [other("_sam", in: try makeRace("raceA", startIn: -12 * hour),
+                                                           steps: 1_000)])
+        mySteps(h, race, 5_000)
+        await h.coordinator.syncAll(trigger: .refreshTask)
+
+        setSam(h, race, steps: 20_000, finishedAt: now.addingTimeInterval(-hour))
+        h.steps.failure = Offline()
+        let result = await h.coordinator.syncRace(named: "raceA", now: now.addingTimeInterval(hour))
+        guard case .stepsUnreadable = result else {
+            Issue.record("expected .stepsUnreadable, got \(result)"); return
+        }
+        #expect(added(h, .finisher).count == 1)
+        #expect(added(h, .passed).isEmpty)
     }
 
     // MARK: Which races, how many
@@ -527,6 +579,33 @@ struct RaceSyncCoordinatorTests {
         let result = await pass.value
         guard case .failed = result else { Issue.record("expected .failed, got \(result)"); return }
         #expect(h.service.uploads.count == 1, "no upload after the limit")
+        #expect(added(h, .passed).isEmpty, "no ping after the limit")
+        #expect(h.coordinator.memory.record("raceA")?.snapshot == seen)
+    }
+
+    /// The same, cancelled while reading the field (after the upload): the
+    /// late answer must not ping or be recorded.
+    @Test func aPassCancelledWhileReadingTheFieldRecordsNothing() async throws {
+        let h = harness()
+        let race = try joinedRunningRace(h, others: [other("_sam", in: try makeRace("raceA", startIn: -12 * hour),
+                                                           steps: 1_000)])
+        mySteps(h, race, 5_000)
+        await h.coordinator.syncAll(trigger: .refreshTask)
+        let seen = try #require(h.coordinator.memory.record("raceA")?.snapshot)
+        setSam(h, race, steps: 9_000)
+
+        let hold = TestGate()
+        let reached = TestGate()
+        h.service.entriesHold = hold
+        h.service.entriesReached = reached
+        let coordinator = h.coordinator
+        let later = now.addingTimeInterval(hour)
+        let pass = Task { await coordinator.syncRace(named: "raceA", now: later) }
+        await reached.wait()
+        pass.cancel()
+        hold.open()
+        let result = await pass.value
+        guard case .failed = result else { Issue.record("expected .failed, got \(result)"); return }
         #expect(added(h, .passed).isEmpty, "no ping after the limit")
         #expect(h.coordinator.memory.record("raceA")?.snapshot == seen)
     }
