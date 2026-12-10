@@ -58,6 +58,10 @@ enum NotificationKind: Hashable {
     /// (`ContributionService`). Local only: Wockett sends no remote push. One
     /// identifier, so several featured at once are one notification.
     case contributionFeatured
+    /// Races (R3): a race ping, one identifier per race and notice, so each
+    /// replaces its own last copy and a race's scheduled ones can be removed
+    /// together. Owned by `RaceSyncCoordinator`; gated by "Race updates".
+    case race(RaceNotice, String)
 
     static let waterBreakMax = 12
     static let sessionThread = "wkt.session"
@@ -75,6 +79,7 @@ enum NotificationKind: Hashable {
         case .walkReminder(let id):     return "walkReminder-\(id.uuidString)"
         case .untrackedWalk:            return "untracked-walk"
         case .contributionFeatured:     return "contribution-featured"
+        case .race(let notice, let raceRecordName): return "race-\(notice.rawValue)-\(raceRecordName)"
         }
     }
 
@@ -87,6 +92,7 @@ enum NotificationKind: Hashable {
         case .petNudge:      return "notif_petNudge"
         case .hydration:     return "notif_hydration"
         case .untrackedWalk: return "notif_untrackedWalk"
+        case .race:          return RaceNotificationSettings.raceUpdatesKey
         default:             return nil
         }
     }
@@ -120,6 +126,7 @@ enum NotificationKind: Hashable {
         case .hydration, .autoPause, .routeEvent, .checkpoint, .waterBreak: return NotificationKind.sessionThread
         case .walkReminder:                                               return "wkt.reminders"
         case .contributionFeatured:                                       return "wkt.contributions"
+        case .race:                                                       return RaceNotifications.thread
         }
     }
 
@@ -136,6 +143,8 @@ enum NotificationKind: Hashable {
         case .streakNudge, .petNudge, .walkReminder, .untrackedWalk:        return .active
         // Good news about something the person did; it can wait for them.
         case .contributionFeatured:                                         return .active
+        // A race runs for days and the ping may be an hour late: no Focus break.
+        case .race:                                                         return .active
         }
     }
 
@@ -189,6 +198,13 @@ final class NotificationService {
     private(set) var pendingUntrackedWalk: UntrackedWalkCandidate?
     static let pendingUntrackedWalkKey = "pendingUntrackedWalk"
 
+    /// The race a tapped race ping opens (its record name), with
+    /// `pendingAction` set to `NotificationAction.openRace`. Persisted like
+    /// the walk above: on a cold launch the delegate runs before the app
+    /// root, which consumes it in `.task` through `consumePendingRace()`.
+    private(set) var pendingRaceRecordName: String?
+    static let pendingRaceKey = "pendingRaceRecordName"
+
     /// Every walk reminder the user has set, in the order they were added.
     /// Persisted so Settings can list and delete them; the system holds the
     /// matching pending requests.
@@ -210,6 +226,7 @@ final class NotificationService {
            let saved = try? JSONDecoder().decode(UntrackedWalkCandidate.self, from: data) {
             pendingUntrackedWalk = saved
         }
+        pendingRaceRecordName = defaults.string(forKey: Self.pendingRaceKey)
     }
 
     // MARK: Authorization
@@ -354,9 +371,29 @@ final class NotificationService {
                 defaults.set(data, forKey: Self.pendingUntrackedWalkKey)
             }
             pendingAction = NotificationAction.saveWalk
+        case UNNotificationDefaultActionIdentifier:
+            // A tap on a race ping opens that race (the same route as a race
+            // link). Only a valid record name is kept.
+            guard let race = snapshot.userInfo[RaceNotifications.raceRecordNameKey],
+                  ChallengeLink.isValid(race) else { break }
+            pendingRaceRecordName = race
+            defaults.set(race, forKey: Self.pendingRaceKey)
+            pendingAction = NotificationAction.openRace
         default:
             break
         }
+    }
+
+    // R3-WIRE: the app root's `handleNotificationAction` (run from `.task` at
+    // launch and on `pendingAction` changes) gets a `NotificationAction.openRace`
+    // case that posts this record name to slice 2's race link inbox.
+    /// The race a race-ping tap asked to open, once; nil when there is none.
+    func consumePendingRace() -> String? {
+        defer {
+            pendingRaceRecordName = nil
+            defaults.removeObject(forKey: Self.pendingRaceKey)
+        }
+        return pendingRaceRecordName
     }
 
     func consumePendingAction() -> String? {

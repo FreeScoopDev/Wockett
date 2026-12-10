@@ -420,6 +420,9 @@ final class StepManager: ObservableObject {
         let q = HKObserverQuery(sampleType: stepType, predicate: nil) { [weak self] _, completion, _ in
             Task { @MainActor [weak self] in
                 await self?.fetchHealthKitSteps()
+                // Races: after today's steps, bounded by its own time limit
+                // and skipped within 15 minutes of the last pass.
+                await RaceSyncCoordinator.shared.backgroundSync(trigger: .healthKitWake)
                 // Tell HealthKit the delivery was handled. Until 1.14 this was
                 // never called, which stops background deliveries after a few
                 // misses.
