@@ -158,6 +158,7 @@ struct RacesListView: View {
                     .foregroundColor(.earthMuted)
             }
             Spacer(minLength: 4)
+            RaceFinishedPlaceMark(standings: standings)
             Image(wkt: .chevronRight).wktIcon(.inline, tint: .earthMuted).accessibilityHidden(true)
         }
         .padding(.vertical, 8)
