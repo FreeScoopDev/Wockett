@@ -337,6 +337,26 @@ way unless there's a strong reason; adding the first one is a real decision.
   racers who left a started race (`leftAt`) stay in the standings, so every
   viewer sees the same result; a joined race lost to a reinstall comes back
   through `restoreJoins()` or by adoption on the next update.
+  R2 (2026-12-10) adds the screens, in `PoCSquat/Views/Community/Races/`
+  (`RacesListView` with `RacesHubCard`, `RaceCreateView`, `RaceTrackView`
+  with the join screen, `RaceCourseView`) on three view models in
+  `RaceModels.swift` (`RacesListModel`, `RaceTrackModel`, `RaceCreateModel`):
+  the one layer between the service's rows and the views is
+  `RaceRacerRow` (`RaceWording.swift`, which also holds every sentence the
+  screens say). Everything a screen needs comes in a `RaceEnvironment`
+  (`RaceSync.swift`; `.live` in the app). **`RaceSync.refresh(_:env:)` is
+  the notification-free refresh**: read my steps, upload my entry, fetch
+  the others; a background task can call it as is. Links are `RaceLink`
+  (`/r/?id=`, same rule as `ChallengeLink`) through `RaceLinkInbox`, handled
+  in `.task` as well as `onChange` like challenge links, into
+  `CommunityDestination.race`. Private labels are `RaceLabelStore`
+  (UserDefaults `wkt_raceLabels_v1`, account → label, never uploaded).
+  **Debug seed:** `-WKTRaceDemo` (in-memory races, no iCloud or Health;
+  `RaceDemo.swift`), `-WKTRaceDemoJoin` (opens the unjoined one as a link),
+  `-WKTRaceDemoOpen demo-running|demo-upcoming|demo-finished|demo-join`.
+  Relaunch with `simctl launch --terminate-running-process`: a plain
+  `launch` after `terminate` can foreground a copy iOS already relaunched
+  in the background, without the arguments.
   R3 (2026-12-10) adds background sync and pings: `RaceSyncCoordinator`
   is the one code path (HealthKit step observer wake, the hourly refresh
   task, and the screens' foreground refresh via `syncRace(named:)` /
@@ -394,7 +414,12 @@ way unless there's a strong reason; adding the first one is a real decision.
   with location off and no place chosen), `routes.startingFrom` (the "Starting
   from <place>" line; its label names the place), `routes.changeStart`,
   `routes.useMyLocation` (only when location is usable) and
-  `routes.trailNoLocation` (a trail's no-location directions text). Launch with
+  `routes.trailNoLocation` (a trail's no-location directions text), and for
+  Races `races.card`, `races.all`, `races.root`, `races.start`,
+  `races.row`, `races.notice`, `race.root`, `race.course` (its value reads
+  the standings), `race.headline`, `race.row`, `race.share`, `race.leave`,
+  `race.delete`, `race.join`, `race.create.root`, `race.create.title`,
+  `race.create.submit` and `race.create.error`. Launch with
   `-WKTUITest -WKTLocationOff -WKTChosenStart` to start with "Test Place" chosen.
 - **Tab bar buttons are addressed by visible title**, not identifier — iOS 26
   discards `.accessibilityIdentifier` on `Tab`.

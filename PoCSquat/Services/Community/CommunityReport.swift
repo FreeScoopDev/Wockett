@@ -67,6 +67,8 @@ struct CommunityReport: Equatable, Identifiable {
         case route = "Route"
         case post = "Post"
         case challenge = "Challenge"
+        case race = "Race"
+        case racer = "Racer"
 
         /// The record's `targetType`: what the dashboard reads.
         var targetType: String {
@@ -74,6 +76,8 @@ struct CommunityReport: Equatable, Identifiable {
             case .route:     return "route"
             case .post:      return "post"
             case .challenge: return "challenge"
+            case .race:      return "race"
+            case .racer:     return "raceEntry"
             }
         }
     }
