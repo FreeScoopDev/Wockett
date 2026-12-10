@@ -21,12 +21,16 @@ struct RaceCelebrationView: View {
 
     var body: some View {
         ZStack {
-            Color.earthBg.opacity(0.97).ignoresSafeArea()
+            Color.earthBg.ignoresSafeArea()
+            RadialGradient(colors: [tint.opacity(0.22), .clear], center: UnitPoint(x: 0.5, y: 0.3),
+                           startRadius: 10, endRadius: 320)
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
             if isPodium || result.kind == .stillRacing {
-                if reduceMotion {
-                    RaceFlecks(seed: place, count: 26).ignoresSafeArea()
-                } else {
-                    RaceFallingFlecks(seed: place, count: 40).ignoresSafeArea()
+                // Still flecks frame the medal; with motion allowed, more fall once.
+                RaceFlecks(seed: place, count: 26).ignoresSafeArea()
+                if !reduceMotion {
+                    RaceFallingFlecks(seed: place + 10, count: 40).ignoresSafeArea()
                 }
             }
             ScrollView {
