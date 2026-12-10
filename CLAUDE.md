@@ -395,6 +395,12 @@ way unless there's a strong reason; adding the first one is a real decision.
   `race.result.root`, `.title`, `.status`, `.podium`, `.row`, `.card`,
   `.share`, `.rematch`, `.rematchOpen`, `race.celebration` (with `.result`
   and `.close`) and `races.place`.
+  **The hub pushes the Races screen through `RacesListDestination`**
+  (Equatable). A plain `RacesListView` there made a race link loop: the
+  Races screen pushes the race during its own push, the stack re-runs the
+  destination closure on every update while a push animates, and a new
+  `RacesListView` (model made in `init`) always differs, so its body ran
+  again without end and the screen stopped taking taps.
 - **The website's help page is generated.** Edit `Help/HelpGuide.json` (copy, ids,
   screenshots, What's new), run `python3 scripts/help_page.py`, and commit both;
   never hand-edit `docs/help.html`. `--check` fails if they disagree, and runs in

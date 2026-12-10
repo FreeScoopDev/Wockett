@@ -179,6 +179,21 @@ struct RaceResultTests {
         #expect(RaceShareCardContent.make(result: result, race: r, standings: built.standings, now: now) == nil)
     }
 
+    @Test func podiumKeepsTheMinutesOfTwoFinishersInsideOneHourPastADay() throws {
+        // 1st and 2nd both finished at 2 d 7 h, 43 minutes apart: the podium
+        // must still tell them apart.
+        let r = try race(start: now.addingTimeInterval(-6 * day), days: 3, target: 20_000)
+        let built = build(r, [
+            entry("Ann", 20_000, in: r, finished: r.startDate.addingTimeInterval(2 * day + 7 * hour + 10 * 60)),
+            entry("Me", 20_400, in: r, finished: r.startDate.addingTimeInterval(2 * day + 7 * hour + 53 * 60)),
+            entry("Bo", 14_000, in: r)
+        ])
+        let result = try #require(built.result)
+        let figures = result.podium.map { RaceResultWording.podiumFigure($0, locale: us) }
+        #expect(figures == ["2 d 7 h 10 min", "2 d 7 h 53 min", "14,000 steps"])
+        #expect(figures[0] != figures[1])
+    }
+
     @Test func finishersReadByTheirTimeAndOthersByTheirSteps() throws {
         // Final: Ann finished first in fewer steps than my running total;
         // Bo never finished.
@@ -191,7 +206,7 @@ struct RaceResultTests {
         let result = try #require(built.result)
         #expect(result.podium.map(\.place) == [1, 2, 3])
         // The podium shows what decided each place, never a bigger total under a lower place.
-        #expect(result.podium.map { RaceResultWording.podiumFigure($0, locale: us) } == ["1 d 20 h", "2 d 7 h", "14,000 steps"])
+        #expect(result.podium.map { RaceResultWording.podiumFigure($0, locale: us) } == ["1 d 20 h 5 min", "2 d 7 h 53 min", "14,000 steps"])
         #expect(RaceResultWording.spokenPodium(result.podium, locale: us)
                 == "1st, Ann, finished in 1 day 20 hours 5 minutes. 2nd, You, finished in 2 days 7 hours 53 minutes. 3rd, Bo, 14,000 steps.")
         let mine = try #require(result.mine)

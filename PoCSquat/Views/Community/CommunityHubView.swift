@@ -107,11 +107,11 @@ struct CommunityHubView: View {
                     .id(linkedChallenge.id)
             }
         }
-        .navigationDestination(isPresented: $pushRaces) { RacesListView() }
-        .navigationDestination(isPresented: $pushNewRace) { RacesListView(startCreating: true) }
+        .navigationDestination(isPresented: $pushRaces) { RacesListDestination() }
+        .navigationDestination(isPresented: $pushNewRace) { RacesListDestination(startCreating: true) }
         .navigationDestination(isPresented: $pushLinkedRace) {
             if let linkedRace {
-                RacesListView(openRaceID: linkedRace.recordName)
+                RacesListDestination(openRaceID: linkedRace.recordName)
                     .id(linkedRace.id)
             }
         }
