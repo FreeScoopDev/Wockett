@@ -2,7 +2,8 @@
 - Races: reasons to race again. Eight Races badges join Streaks & Badges, in
   their own group, with the same pins, progress rings and celebration as
   the others: Off the Line (finish a race), First Win, Hat Trick (3 wins),
-  Champion (10 wins), Podium Regular (top 3 five times), Photo Finish (win
+  Champion (10 wins), Podium Regular (top 3 five times, in races
+  of 4 or more racers), Photo Finish (win
   by under 500 steps or 10 minutes), Comeback Kid (win after trailing the
   leader by a fifth of the target) and Full House (finish a race of 8).
 - Your record against each racer, "You 3, BraveOtter42 1", counted over the
@@ -17,8 +18,9 @@
   won are shown on the Races screen only.
 
 ### Changed
-- Delete my community data also clears your race history, racer labels and
-  race standings on this iPhone, and says so before and on the screen.
+- Delete my community data also clears your race history and race
+  standings on this iPhone (cancelling any race pings still scheduled), and
+  says so before it starts.
 
 ### Internal
 - Rewards are counted from a race history kept on this phone only

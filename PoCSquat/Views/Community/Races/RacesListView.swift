@@ -50,7 +50,7 @@ struct RacesListView: View {
                         group("Upcoming", model.upcoming)
                         group("Finished", model.finished)
                     }
-                    RaceRewardsSection(env: model.env, refresh: model.items.map(\.id) + [model.didLoad ? "loaded" : ""])
+                    RaceRewardsSection(env: model.env, refresh: model.items.map(\.id) + [model.didLoad ? "loaded" : "", model.historyMark])
                 }
                 .padding(.horizontal, WktSpacing.screen)
                 .padding(.vertical, 8)

@@ -54,7 +54,9 @@ struct RaceHistoryEntry: Codable, Equatable, Identifiable {
 
     /// First, alone: a tie for 1st is not a win.
     var isWin: Bool { myPlace == 1 && !opponents.contains { $0.place == 1 } }
-    var isPodium: Bool { myPlace <= 3 }
+    /// 1st to 3rd (ties included), in a race of at least
+    /// `RaceHistory.podiumMinRacers` racers: in a race of three, third is last.
+    var isPodium: Bool { myPlace <= 3 && racerCount >= RaceHistory.podiumMinRacers }
     /// Won by under `RaceHistory.photoFinishSteps` steps, or under
     /// `RaceHistory.photoFinishTime` between crossings.
     var isPhotoFinish: Bool {
@@ -66,17 +68,64 @@ struct RaceHistoryEntry: Codable, Equatable, Identifiable {
     var isComeback: Bool { isWin && trailedByAFifth }
 }
 
+// Decoded field by field, so an entry written by another build (a field
+// added or dropped later) still reads: only the race, its end and my place
+// are required.
+extension RaceHistoryOpponent {
+    private enum CodingKeys: String, CodingKey {
+        case account, entryRecordName, name, emoji, place, isHidden
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(account: try c.decodeIfPresent(String.self, forKey: .account),
+                  entryRecordName: try c.decodeIfPresent(String.self, forKey: .entryRecordName) ?? "",
+                  name: try c.decodeIfPresent(String.self, forKey: .name) ?? "",
+                  emoji: try c.decodeIfPresent(String.self, forKey: .emoji) ?? "",
+                  place: try c.decodeIfPresent(Int.self, forKey: .place) ?? Int.max,
+                  isHidden: try c.decodeIfPresent(Bool.self, forKey: .isHidden) ?? false)
+    }
+}
+
+extension RaceHistoryEntry {
+    private enum CodingKeys: String, CodingKey {
+        case raceRecordName, title, emoji, targetSteps, endedAt, myPlace, racerCount, opponents
+        case marginSteps, marginTime, trailedByAFifth
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let opponents = try c.decodeIfPresent([RaceHistoryOpponent].self, forKey: .opponents) ?? []
+        self.init(raceRecordName: try c.decode(String.self, forKey: .raceRecordName),
+                  title: try c.decodeIfPresent(String.self, forKey: .title) ?? "",
+                  emoji: try c.decodeIfPresent(String.self, forKey: .emoji) ?? "",
+                  targetSteps: try c.decodeIfPresent(Int.self, forKey: .targetSteps) ?? 0,
+                  endedAt: try c.decode(Date.self, forKey: .endedAt),
+                  myPlace: try c.decode(Int.self, forKey: .myPlace),
+                  racerCount: try c.decodeIfPresent(Int.self, forKey: .racerCount) ?? opponents.count + 1,
+                  opponents: opponents,
+                  marginSteps: try c.decodeIfPresent(Int.self, forKey: .marginSteps),
+                  marginTime: try c.decodeIfPresent(TimeInterval.self, forKey: .marginTime),
+                  trailedByAFifth: try c.decodeIfPresent(Bool.self, forKey: .trailedByAFifth) ?? false)
+    }
+}
+
 enum RaceHistory {
     static let photoFinishSteps = 500
     static let photoFinishTime: TimeInterval = 10 * 60
     /// "Trailing" for a comeback: behind the leader by a fifth of the target.
     static let comebackShare = 0.2
+    /// A top-3 place counts toward the Podium badge only in a race of this
+    /// many racers or more (everyone in the result's full order).
+    static let podiumMinRacers = 4
 
     /// The history entry for a race whose result is final, from the core's
     /// standings; nil while provisional, for "nobody joined", or when this
     /// phone isn't one of the racers.
     static func entry(race: Race, standings: RaceStandings, trailed: Bool) -> RaceHistoryEntry? {
         guard standings.isFinal, !standings.nobodyJoined, let mine = standings.mine else { return nil }
+        // A race I left is not one I finished: no place, win or streak from it.
+        guard !mine.hasLeft else { return nil }
         let others = standings.places.filter { $0.entry.id != mine.entry.id }
         let opponents = others.map { standing in
             RaceHistoryOpponent(account: standing.entry.account, entryRecordName: standing.entry.id.recordName,
@@ -120,17 +169,31 @@ struct RaceHistoryStore {
     /// JSON `[RaceHistoryEntry]`.
     static let key = "wkt_raceHistory_v1"
     /// Record names of running races in which I have been seen trailing by a
-    /// fifth of the target; a race leaves the list when it goes into history.
+    /// fifth of the target, oldest first; a race leaves the list when it
+    /// goes into history.
     static let trailedKey = "wkt_raceTrailed_v1"
+    /// The newest races kept: the badges and records count from these.
+    static let maxEntries = 500
+    /// Running races remembered as trailed. Far more than this phone can be
+    /// in at once (`RaceRules`), so only races that vanished without going
+    /// final are ever dropped.
+    static let maxTrailed = 50
 
     var defaults: UserDefaults = .standard
 
-    /// Oldest end first.
-    var entries: [RaceHistoryEntry] {
-        guard let data = defaults.data(forKey: Self.key),
-              let decoded = try? JSONDecoder().decode([RaceHistoryEntry].self, from: data) else { return [] }
-        return decoded.sorted { ($0.endedAt, $0.raceRecordName) < ($1.endedAt, $1.raceRecordName) }
+    /// What is stored: nil when there is a history that can't be read (a
+    /// later build's format, damage), which must then never be overwritten.
+    private func stored() -> [RaceHistoryEntry]? {
+        guard let data = defaults.data(forKey: Self.key) else { return [] }
+        return try? JSONDecoder().decode([RaceHistoryEntry].self, from: data)
     }
+
+    private static func ordered(_ entries: [RaceHistoryEntry]) -> [RaceHistoryEntry] {
+        entries.sorted { ($0.endedAt, $0.raceRecordName) < ($1.endedAt, $1.raceRecordName) }
+    }
+
+    /// Oldest end first; empty when none can be read.
+    var entries: [RaceHistoryEntry] { Self.ordered(stored() ?? []) }
 
     func entry(for raceRecordName: String) -> RaceHistoryEntry? {
         entries.first { $0.raceRecordName == raceRecordName }
@@ -139,26 +202,30 @@ struct RaceHistoryStore {
     /// What a sync saw. While running (and only when my own steps were read
     /// this time, so my total is current), notes whether I trail by a fifth
     /// of the target. Once the result is final, writes the race into the
-    /// history, once: a race already there is never written again. Returns
-    /// true when it wrote one.
+    /// history, once: a race already there is never written again. A stored
+    /// history that can't be read is left as it is (nothing written). Keeps
+    /// the newest `maxEntries`. Returns true when it wrote one.
     @discardableResult
     func observe(race: Race, standings: RaceStandings, myStepsRead: Bool) -> Bool {
         let name = race.recordName
-        var trailed = Set(defaults.stringArray(forKey: Self.trailedKey) ?? [])
+        var trailed = defaults.stringArray(forKey: Self.trailedKey) ?? []
         if myStepsRead, RaceHistory.isTrailing(race: race, standings: standings), !trailed.contains(name) {
-            trailed.insert(name)
-            defaults.set(trailed.sorted(), forKey: Self.trailedKey)
+            trailed.append(name)
+            defaults.set(Array(trailed.suffix(Self.maxTrailed)), forKey: Self.trailedKey)
         }
-        var all = entries
-        guard !all.contains(where: { $0.raceRecordName == name }),
+        guard var all = stored(),
+              !all.contains(where: { $0.raceRecordName == name }),
               let entry = RaceHistory.entry(race: race, standings: standings, trailed: trailed.contains(name))
         else { return false }
         all.append(entry)
+        all = Array(Self.ordered(all).suffix(Self.maxEntries))
         guard let data = try? JSONEncoder().encode(all) else { return false }
         defaults.set(data, forKey: Self.key)
-        trailed.remove(name)
-        defaults.set(trailed.sorted(), forKey: Self.trailedKey)
-        return true
+        // A race in the history (or just dropped from it) no longer needs its mark.
+        let kept = Set(all.map(\.raceRecordName))
+        trailed.removeAll { $0 == name || kept.contains($0) }
+        defaults.set(Array(trailed.suffix(Self.maxTrailed)), forKey: Self.trailedKey)
+        return all.contains { $0.raceRecordName == name }
     }
 
     /// Writes entries as they are (the Debug seed and tests).

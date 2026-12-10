@@ -24,6 +24,10 @@ final class RacesListModel {
     private(set) var isLoading = false
     /// A plain line when a refresh failed; the last standings stay.
     private(set) var failure: String?
+    /// Races (slice R5): what the race history held after the last load (its
+    /// size and newest race), so "Your racing" is read again when a reload
+    /// put a race into history. Changes only in `load()`: steady while idle.
+    private(set) var historyMark = ""
 
     @ObservationIgnored let env: RaceEnvironment
 
@@ -77,6 +81,8 @@ final class RacesListModel {
         }
         items = fresh
         failure = failed
+        let history = env.history.entries
+        historyMark = "\(history.count) \(history.last?.raceRecordName ?? "")"
         didLoad = true
     }
 
@@ -143,6 +149,9 @@ final class RaceTrackModel {
     private(set) var race: Race?
     private(set) var snapshot: RaceRefreshSnapshot?
     private(set) var rows: [RaceRacerRow] = []
+    /// Races (slice R5): my record with each racer, by row id, read from the
+    /// history once per refresh or relabel.
+    private(set) var recordLines: [String: String] = [:]
     /// A plain line when the last refresh failed; the last standings stay.
     private(set) var failure: String?
     private(set) var isBusy = false
@@ -249,6 +258,7 @@ final class RaceTrackModel {
     private func apply(_ fresh: RaceRefreshSnapshot) {
         snapshot = fresh
         rows = RaceRacerRow.rows(from: fresh.standings, isMine: env.service.isMine, labels: env.labels)
+        recordLines = env.raceRecordLines(for: rows)
         state = isJoined || hasOwnEntry ? .racing : .joining
     }
 

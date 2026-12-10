@@ -414,7 +414,12 @@ way unless there's a strong reason; adding the first one is a real decision.
   (`RaceRewardsSection` on the Races screen, `RaceRecordLine` under a racer
   on the standings and the result). The You card keeps its four stats;
   races won are on the Races screen only. Delete my community data calls
-  `RacePhoneData.clear` (history, labels, stored standings). Seed:
+  `RacePhoneData.clear` (history and trailed list only) and the
+  coordinator's `forgetAll()` (pings, standings, mutes); never clear
+  `RaceSyncMemory` directly, or scheduled pings can't be found to cancel.
+  A left race is never recorded; a podium counts only with 4+ racers
+  (`RaceHistory.podiumMinRacers`); history capped at the newest 500, and an
+  unreadable stored history is never overwritten. Seed:
   `RaceDemoRewards.swift` (seven past races; the badges read the seed's
   defaults under `-WKTRaceDemo` via `RaceHistoryStore.forBadges`).
   Identifiers: `races.record`, `races.streak`, `races.rivals`,

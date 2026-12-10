@@ -11,16 +11,18 @@ extension RaceEnvironment {
     /// This phone's race history, beside the labels.
     var history: RaceHistoryStore { RaceHistoryStore(defaults: labels.defaults) }
 
-    /// "You 3, BraveOtter42 1" for one racer row; nil for me, a racer with no
-    /// account, or before any final race together.
-    func raceRecordLine(for row: RaceRacerRow) -> String? {
-        RaceRivals.recordLine(account: row.account, name: row.generatedName, isMine: row.isMine,
-                              isHidden: row.isHidden, history: history.entries, labels: labels)
-    }
-
-    /// The same, for a result row (found among `rows` by its id).
-    func raceRecordLine(forRowID id: String, in rows: [RaceRacerRow]) -> String? {
-        rows.first { $0.id == id }.flatMap(raceRecordLine(for:))
+    /// "You 3, BraveOtter42 1" under each racer row, by row id; no line for
+    /// me, a racer with no account, or before any final race together. The
+    /// history is read once for all rows: the track model keeps the result
+    /// per refresh (`RaceTrackModel.recordLines`), never per row drawn.
+    func raceRecordLines(for rows: [RaceRacerRow]) -> [String: String] {
+        let past = history.entries
+        var lines: [String: String] = [:]
+        for row in rows {
+            lines[row.id] = RaceRivals.recordLine(account: row.account, name: row.generatedName, isMine: row.isMine,
+                                                  isHidden: row.isHidden, history: past, labels: labels)
+        }
+        return lines
     }
 }
 

@@ -34,10 +34,10 @@ struct RaceRewardsTests {
 
     /// "Me" is the viewer; every racer's account is "_" + name.
     private func entry(_ name: String, _ steps: Int, in race: Race, finished: Date? = nil, synced: Date? = nil,
-                       hidden: Bool = false) -> RaceEntry {
+                       hidden: Bool = false, left: Date? = nil) -> RaceEntry {
         RaceEntry(id: CKRecord.ID(recordName: "\(race.recordName)-\(name)"), raceRecordName: race.recordName,
                   displayName: name, emoji: "🐕", steps: steps, finishedAt: finished,
-                  syncedAt: synced ?? now, account: "_\(name)", leftAt: nil,
+                  syncedAt: synced ?? now, account: "_\(name)", leftAt: left,
                   createdAt: race.startDate.addingTimeInterval(-hour), isHidden: hidden)
     }
 
@@ -101,6 +101,103 @@ struct RaceRewardsTests {
         let watching = standings(theirs, [entry("Ann", 15_000, in: theirs), entry("Bo", 9_000, in: theirs)])
         #expect(!store.observe(race: theirs, standings: watching, myStepsRead: true))
         #expect(store.entries.isEmpty)
+    }
+
+    @Test func aRaceILeftIsNeverRecorded() throws {
+        let store = RaceHistoryStore(defaults: Self.freshDefaults())
+        let r = try race(start: now.addingTimeInterval(-4 * day))
+        let left = standings(r, [entry("Me", 15_000, in: r, left: r.startDate.addingTimeInterval(day)),
+                                 entry("Ann", 9_000, in: r)])
+        #expect(left.isFinal && left.mine != nil)
+        #expect(RaceHistory.entry(race: r, standings: left, trailed: false) == nil)
+        #expect(!store.observe(race: r, standings: left, myStepsRead: true))
+        #expect(store.entries.isEmpty, "no place, win or streak from a race I left")
+        let stayed = standings(r, [entry("Me", 15_000, in: r), entry("Ann", 9_000, in: r)])
+        #expect(store.observe(race: r, standings: stayed, myStepsRead: true), "the same race, raced to the end, counts")
+    }
+
+    @Test func aStoredHistoryThatCannotBeReadIsNeverOverwritten() throws {
+        let defaults = Self.freshDefaults()
+        let store = RaceHistoryStore(defaults: defaults)
+        let unreadable = Data("{\"from\":\"a later build\"}".utf8)
+        defaults.set(unreadable, forKey: RaceHistoryStore.key)
+        let r = try race(start: now.addingTimeInterval(-4 * day))
+        let final = standings(r, [entry("Me", 15_000, in: r), entry("Ann", 9_000, in: r)])
+        #expect(!store.observe(race: r, standings: final, myStepsRead: true))
+        #expect(defaults.data(forKey: RaceHistoryStore.key) == unreadable, "kept as it was")
+        #expect(store.entries.isEmpty)
+    }
+
+    @Test func anEntryMissingLaterFieldsStillReads() throws {
+        let defaults = Self.freshDefaults()
+        let json = """
+        [{"raceRecordName":"old","endedAt":0,"myPlace":1,
+          "opponents":[{"entryRecordName":"old-Ann","name":"Ann","emoji":"🐕","place":2}]}]
+        """
+        defaults.set(Data(json.utf8), forKey: RaceHistoryStore.key)
+        let read = try #require(RaceHistoryStore(defaults: defaults).entries.first)
+        #expect(read.raceRecordName == "old" && read.racerCount == 2 && read.isWin)
+        #expect(read.marginSteps == nil && !read.trailedByAFifth && read.opponents.first?.isHidden == false)
+    }
+
+    @Test func theHistoryKeepsTheNewest500AndTheTrailedListLetsGoOfRecordedRaces() throws {
+        let defaults = Self.freshDefaults()
+        let store = RaceHistoryStore(defaults: defaults)
+        #expect(RaceHistoryStore.maxEntries == 500)
+        store.replaceAll((0..<500).map { past("p\($0)", endedAgo: Double(600 - $0), me: 2, [("Ann", 1)]) })
+        let r = try race("newest", start: now.addingTimeInterval(-4 * day))
+        // A trailed mark for a race already in history, and one for the race being written.
+        defaults.set(["p3", "newest", "stillRunning"], forKey: RaceHistoryStore.trailedKey)
+        let final = standings(r, [entry("Me", 15_000, in: r), entry("Ann", 9_000, in: r)])
+        #expect(store.observe(race: r, standings: final, myStepsRead: true))
+        let kept = store.entries
+        #expect(kept.count == 500)
+        #expect(kept.first?.raceRecordName == "p1", "the oldest went")
+        #expect(kept.last?.raceRecordName == "newest")
+        #expect(defaults.stringArray(forKey: RaceHistoryStore.trailedKey) == ["stillRunning"])
+    }
+
+    @Test func theTrailedListIsCapped() throws {
+        let defaults = Self.freshDefaults()
+        let store = RaceHistoryStore(defaults: defaults)
+        defaults.set((0..<RaceHistoryStore.maxTrailed).map { "old\($0)" }, forKey: RaceHistoryStore.trailedKey)
+        let r = try race("behind", start: now.addingTimeInterval(-12 * hour))
+        store.observe(race: r, standings: standings(r, [entry("Me", 1_000, in: r), entry("Ann", 5_000, in: r)]),
+                      myStepsRead: true)
+        let trailed = defaults.stringArray(forKey: RaceHistoryStore.trailedKey) ?? []
+        #expect(trailed.count == RaceHistoryStore.maxTrailed)
+        #expect(trailed.last == "behind" && !trailed.contains("old0"))
+    }
+
+    /// The Races screen's "Your racing" reads again when a reload turns a
+    /// race final (same races listed, so the ids alone wouldn't change),
+    /// and its token stays put while nothing changes.
+    @Test func theListsHistoryMarkMovesWhenAReloadRecordsARace() async throws {
+        final class Clock { var time: Date; init(_ time: Date) { self.time = time } }
+        let defaults = Self.freshDefaults()
+        let service = FakeRaceService()
+        let r = try race(start: now.addingTimeInterval(-2.5 * day))   // ends in half a day
+        let after = r.endDate.addingTimeInterval(hour)
+        let clock = Clock(now)
+        let env = RaceEnvironment(service: service, steps: NoSteps(), labels: RaceLabelStore(defaults: defaults),
+                                  isMyRace: { _ in false }, myName: { "Me" }, markDeleted: { _ in },
+                                  requestDeletion: { _, _ in .sent }, askHealthAccess: {}, now: { clock.time })
+        service.races[r.recordName] = r
+        service.joined = [r.recordName]
+        service.entries[r.recordName] = [entry("Me", 15_000, in: r, synced: after),
+                                         entry("Ann", 9_000, in: r, synced: after)]
+        let list = RacesListModel(env: env)
+        await list.load()
+        let running = list.historyMark
+        await list.load()
+        #expect(list.historyMark == running, "steady while nothing changes")
+        clock.time = after.addingTimeInterval(hour)
+        await list.load()
+        #expect(list.items.map(\.id) == [r.recordName])
+        #expect(list.historyMark != running)
+        let final = list.historyMark
+        await list.load()
+        #expect(list.historyMark == final)
     }
 
     @Test func theEntryHoldsPlacesAccountsAndMargins() throws {
@@ -220,6 +317,17 @@ struct RaceRewardsTests {
         #expect(try !earned("firstwin", [past("t", endedAgo: 1, me: 1, [("Ann", 1)])]))
     }
 
+    @Test func podiumCountsOnlyInRacesOfFourOrMore() throws {
+        let inFour = { (i: Int) in self.past("f\(i)", endedAgo: Double(i), me: 3, [("Ann", 1), ("Bo", 2), ("Cy", 4)]) }
+        let inThree = { (i: Int) in self.past("t\(i)", endedAgo: Double(i + 10), me: 3, [("Ann", 1), ("Bo", 2)]) }
+        let inTwo = past("two", endedAgo: 30, me: 1, [("Ann", 2)])
+        #expect(inFour(1).isPodium && !inThree(1).isPodium && !inTwo.isPodium)
+        #expect(try earned("podium5", (1...5).map(inFour)))
+        #expect(try !earned("podium5", (1...4).map(inFour) + [inThree(1)]), "third of three is last")
+        #expect(try !earned("podium5", (1...4).map(inFour) + [inTwo]), "a win of two isn't a podium")
+        #expect(try badge("podium5").description.contains("races of 4 or more racers"))
+    }
+
     @Test func podiumBadgeCountsTopThreeIncludingTies() throws {
         let third = { (i: Int) in self.past("p\(i)", endedAgo: Double(i), me: 3, [("Ann", 1), ("Bo", 1), ("Cy", 4)]) }
         let fourth = past("f", endedAgo: 40, me: 4, [("Ann", 1), ("Bo", 2), ("Cy", 3)])
@@ -327,11 +435,13 @@ struct RaceRewardsTests {
 
     // MARK: Deletion
 
-    @Test func deletingCommunityDataClearsRaceHistoryLabelsAndStandings() {
+    /// The coordinator's memory is its own: clearing it here would leave its
+    /// scheduled pings with nothing to find them by (the run calls
+    /// `forgetAll()` for those; `CommunityDataDeletionTests`).
+    @Test func racePhoneDataClearsTheHistoryButNeverTheCoordinatorsMemory() {
         let defaults = Self.freshDefaults()
         RaceHistoryStore(defaults: defaults).replaceAll([past("r1", endedAgo: 1, me: 1, [("Ann", 2)])])
         defaults.set(["raceB"], forKey: RaceHistoryStore.trailedKey)
-        RaceLabelStore(defaults: defaults).setLabel("Mum", for: "_Ann")
         let memory = RaceSyncMemory(defaults: defaults)
         memory.update("raceB", info: RaceSyncInfo(title: "T", emoji: "🏁", targetSteps: 20_000,
                                                    startDate: now, endDate: now.addingTimeInterval(day))) { _ in }
@@ -340,10 +450,8 @@ struct RaceRewardsTests {
         RacePhoneData.clear(defaults: defaults)
         #expect(RaceHistoryStore(defaults: defaults).entries.isEmpty)
         #expect(defaults.object(forKey: RaceHistoryStore.trailedKey) == nil)
-        #expect(RaceLabelStore(defaults: defaults).label(for: "_Ann") == nil)
-        #expect(memory.records.isEmpty && memory.done.isEmpty)
-        #expect(CommunityDataDeletion.confirmMessage.contains("race history, racer labels and race standings"))
-        #expect(CommunityDataDeletion.explanation.contains("race history, racer labels and race standings"))
+        #expect(memory.records.keys.sorted() == ["raceB"] && memory.done == ["raceC"])
+        #expect(CommunityDataDeletion.confirmMessage.contains("So do your race history and race standings there."))
     }
 
     // MARK: Fakes

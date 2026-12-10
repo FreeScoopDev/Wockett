@@ -8,7 +8,8 @@ enum RaceBadgeRule: Equatable {
     /// Finished `n` races with a final result.
     case finished(Int)
     case wins(Int)
-    /// Placed 1st to 3rd (ties included) `n` times.
+    /// Placed 1st to 3rd (ties included) `n` times, in races of at least
+    /// `RaceHistory.podiumMinRacers` racers.
     case podiums(Int)
     case photoFinish
     case comeback
@@ -50,7 +51,7 @@ let raceBadges: [WalkBadge] = [
     WalkBadge(id: "firstwin",    name: "First Win",      description: "Win a race",                              emoji: "🥇", type: .race(.wins(1))),
     WalkBadge(id: "hattrick",    name: "Hat Trick",      description: "Win 3 races",                             emoji: "🎩", type: .race(.wins(3))),
     WalkBadge(id: "tenwins",     name: "Champion",       description: "Win 10 races",                            emoji: "👑", type: .race(.wins(10))),
-    WalkBadge(id: "podium5",     name: "Podium Regular", description: "Finish in the top 3 five times",          emoji: "🎖️", type: .race(.podiums(5))),
+    WalkBadge(id: "podium5",     name: "Podium Regular", description: "Finish in the top 3 five times, in races of 4 or more racers", emoji: "🎖️", type: .race(.podiums(5))),
     WalkBadge(id: "photofinish", name: "Photo Finish",   description: "Win by under 500 steps or 10 minutes",    emoji: "📸", type: .race(.photoFinish)),
     WalkBadge(id: "comeback",    name: "Comeback Kid",   description: "Win after trailing by a fifth of the target", emoji: "🚀", type: .race(.comeback)),
     WalkBadge(id: "fullhouse",   name: "Full House",     description: "Finish a race with 8 racers",             emoji: "🎉", type: .race(.fullHouse))
