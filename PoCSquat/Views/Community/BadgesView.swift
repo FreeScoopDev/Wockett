@@ -69,6 +69,7 @@ struct BadgesContentView: View {
                     badgeSection(title: "Consistency", badges: consistencyBadges)
                     badgeSection(title: "Collection",  badges: collectionBadges)
                     badgeSection(title: "Social",      badges: socialBadges)
+                    badgeSection(title: "Races",       badges: raceBadges)
                     badgeSection(title: "Meta",        badges: metaBadges)
                     if currentStreak > 0 { shareButton }
                 }

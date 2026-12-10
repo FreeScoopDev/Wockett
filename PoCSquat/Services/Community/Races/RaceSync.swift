@@ -128,6 +128,7 @@ enum RaceSync {
         let entries = try await env.service.fetchEntries(for: race, now: now)
         let standings = RaceStandings.compute(race: race, entries: entries, now: now,
                                               isMine: env.service.isMine)
+        RaceHistoryStore(defaults: env.labels.defaults).observe(race: race, standings: standings, myStepsRead: tally != nil)
         return RaceRefreshSnapshot(race: race, entries: entries, standings: standings, myTally: tally)
     }
 

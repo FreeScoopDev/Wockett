@@ -395,6 +395,30 @@ way unless there's a strong reason; adding the first one is a real decision.
   `race.result.root`, `.title`, `.status`, `.podium`, `.row`, `.card`,
   `.share`, `.rematch`, `.rematchOpen`, `race.celebration` (with `.result`
   and `.close`) and `races.place`.
+  R5 (2026-12-10) adds rewards, all counted from **`RaceHistoryStore`**
+  (`RaceHistory.swift`; UserDefaults `wkt_raceHistory_v1`, on the labels'
+  defaults, never uploaded): one `RaceHistoryEntry` per race, written once
+  by `observe` when `RaceStandings.isFinal` turns true (never provisional,
+  never "nobody joined"), and kept when the race record is gone. Both syncs
+  call `observe`: `RaceSync.refreshNow` (the screens) and
+  `RaceSyncCoordinator.record` (background and `syncRace`). "Trailed by a
+  fifth of the target" is noted (`wkt_raceTrailed_v1`) only at a running
+  sync that read my own steps. `RaceBadges.swift`: `WalkBadgeType.race(
+  RaceBadgeRule)`, the `raceBadges` group (ids `firstrace`, `firstwin`,
+  `hattrick`, `tenwins`, `podium5`, `photofinish`, `comeback`,
+  `fullhouse`) appended to `walkBadges`; Badge Hunter does not count them
+  (`isRaceBadge`). `RaceRivals.swift`: `RaceHeadToHead` (who placed higher,
+  ties for neither), `RaceRivals` (keyed by account; hidden then or now is
+  "Hidden racer", no label) and `RaceWinStreak` (by end date; a loss or a
+  tie for 1st breaks it). Views: `RaceRivalsView.swift`
+  (`RaceRewardsSection` on the Races screen, `RaceRecordLine` under a racer
+  on the standings and the result). The You card keeps its four stats;
+  races won are on the Races screen only. Delete my community data calls
+  `RacePhoneData.clear` (history, labels, stored standings). Seed:
+  `RaceDemoRewards.swift` (seven past races; the badges read the seed's
+  defaults under `-WKTRaceDemo` via `RaceHistoryStore.forBadges`).
+  Identifiers: `races.record`, `races.streak`, `races.rivals`,
+  `races.rival`, `race.record`.
 - **The website's help page is generated.** Edit `Help/HelpGuide.json` (copy, ids,
   screenshots, What's new), run `python3 scripts/help_page.py`, and commit both;
   never hand-edit `docs/help.html`. `--check` fails if they disagree, and runs in

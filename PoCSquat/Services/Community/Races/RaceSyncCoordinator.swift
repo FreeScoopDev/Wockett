@@ -83,6 +83,8 @@ final class RaceSyncCoordinator {
     private let notifications: NotificationService
     let settings: RaceNotificationSettings
     let memory: RaceSyncMemory
+    /// Races (slice R5): where a race goes into this phone's history once final.
+    let history: RaceHistoryStore
     // R3-WIRE: pass slice 2's private labels store here
     // (`labelFor: { RaceLabels.shared.label(for: $0) }` or its equivalent).
     /// A racer's private label on this phone, by account.
@@ -101,6 +103,7 @@ final class RaceSyncCoordinator {
         self.notifications = notifications
         self.settings = RaceNotificationSettings(defaults: defaults)
         self.memory = RaceSyncMemory(defaults: defaults)
+        self.history = RaceHistoryStore(defaults: defaults)
         self.labelFor = labelFor
         self.clock = clock
     }
@@ -260,6 +263,7 @@ final class RaceSyncCoordinator {
     /// state are stored and their pings still fire.
     private func record(_ result: RaceSyncView, info: RaceSyncInfo, myStepsRead: Bool, now: Date) async {
         let name = result.race.recordName
+        history.observe(race: result.race, standings: result.standings, myStepsRead: myStepsRead)
         let stored = memory.record(name)
         var current = RaceSnapshot(result.standings)
         if !myStepsRead && !current.isFinal {

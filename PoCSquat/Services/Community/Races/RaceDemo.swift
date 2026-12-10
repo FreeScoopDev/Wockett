@@ -61,6 +61,7 @@ enum RaceDemo {
                                   claimName: { myName }, defaults: defaults)
         let labels = RaceLabelStore(defaults: defaults)
         labels.setLabel("Sam from work", for: "_demo_b")
+        RaceDemoRewards.seed(defaults: defaults, now: now)
         let steps = seed(store: store, defaults: defaults, now: now)
         return RaceEnvironment(
             service: service,
