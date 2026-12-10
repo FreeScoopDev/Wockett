@@ -23,6 +23,8 @@ enum CommunityDataKind: String, CaseIterable, Identifiable {
     case routes
     case entries
     case challenges
+    case raceEntries
+    case races
     case name
 
     var id: String { rawValue }
@@ -34,6 +36,8 @@ enum CommunityDataKind: String, CaseIterable, Identifiable {
         case .routes: return CommunityRouteService.recordType
         case .entries: return ChallengeService.entryType
         case .challenges: return "Challenge"
+        case .raceEntries: return RaceEntry.recordType
+        case .races: return Race.recordType
         case .name: return CommunityNames.recordType
         }
     }
@@ -45,6 +49,8 @@ enum CommunityDataKind: String, CaseIterable, Identifiable {
         case .routes: return "Shared routes"
         case .entries: return "Challenge entries"
         case .challenges: return "Challenges you created"
+        case .raceEntries: return "Race entries"
+        case .races: return "Races you created"
         case .name: return "Community name"
         }
     }
@@ -60,9 +66,10 @@ struct UndeletableCommunityType: Equatable {
 
 enum CommunityDataDeletion {
     /// What the delete covers, in the order it runs: entries before
-    /// challenges, so your own entry doesn't count as someone else's, and the
-    /// name last.
-    static let kinds: [CommunityDataKind] = [.votes, .posts, .routes, .entries, .challenges, .name]
+    /// challenges (race entries before races), so your own entry doesn't count
+    /// as someone else's, and the name last.
+    static let kinds: [CommunityDataKind] = [.votes, .posts, .routes, .entries, .raceEntries, .challenges, .races,
+                                             .name]
 
     /// Created with CREATE only: the schema gives the creator no READ or
     /// WRITE, so the app can neither find nor delete them. A moderator can.
@@ -74,7 +81,7 @@ enum CommunityDataDeletion {
 
     static let title = "Delete my community data"
     static let confirmTitle = "Delete all your community data?"
-    static let confirmMessage = "This removes everything you shared in Community, for everyone: routes, posts, challenge entries, challenges only you are in, likes and Wocketts, and your community name. Your walks and pets stay. It can't be undone."
+    static let confirmMessage = "This removes everything you shared in Community, for everyone: routes, posts, challenge and race entries, challenges only you are in, races that haven't started or only you are in, likes and Wocketts, and your community name. Your walks and pets stay. It can't be undone."
     static let explanation = "Deletes everything your iCloud account shared in Community. Your walks, pets and routes on this iPhone stay."
     /// "Trail nominations" is "Nominate this trail"; "trail suggestions" is
     /// kept for the later "suggest a missing trail" (terms patch, 2026-10-15).
@@ -111,7 +118,9 @@ enum CommunityDataDeletion {
             guard defaults.string(forKey: CommunityNameService.claimedOwnerKey) == me,
                   let claimed = defaults.string(forKey: CommunityNameService.claimedKey) else { return [] }
             names = [CommunityNames.recordName(for: claimed)]
-        case .posts, .challenges:
+        case .raceEntries:
+            names = ((defaults.dictionary(forKey: RaceService.joinedKey) as? [String: String]) ?? [:]).values.sorted()
+        case .posts, .challenges, .races:
             names = []
         }
         var seen = Set<String>()
@@ -224,6 +233,16 @@ struct CommunityDataDeletionRun {
     var request: (WalkChallenge, Int) async -> ChallengeDeletion.RequestOutcome = {
         await ChallengeDeletion.request($0, others: $1)
     }
+    /// Races (slice R2): what the creator's delete of a race comes to
+    /// (`RaceDeletion`); nil when who is in couldn't be checked.
+    var racePlan: (Race) async -> RaceDeletion.Plan? = { race in
+        let service = RaceService.shared
+        guard let entries = try? await service.fetchEntries(for: race, now: Date()) else { return nil }
+        return RaceDeletion.plan(race: race, entries: entries, isMine: service.isMine, now: Date())
+    }
+    var raceRequest: (Race, Int) async -> ChallengeDeletion.RequestOutcome = {
+        await RaceDeletion.request($0, others: $1)
+    }
     /// Called once the name claim is deleted.
     var nameDeleted: () -> Void = { CommunityNameService.shared.startOver() }
     var sleep: OptimisticVote.Sleep = { try await Task.sleep(for: $0) }
@@ -273,6 +292,9 @@ struct CommunityDataDeletionRun {
 
         if kind == .challenges {
             ids = await sortChallenges(found, into: &result)
+        }
+        if kind == .races {
+            ids = await sortRaces(found, into: &result)
         }
         guard !ids.isEmpty else { return result }
 
@@ -336,6 +358,29 @@ struct CommunityDataDeletionRun {
         return toDelete
     }
 
+    /// Races not started yet, or only you are in, are returned to delete; one
+    /// others are racing in gets the owner request, like a challenge.
+    private func sortRaces(_ records: [CKRecord], into result: inout CommunityDataKindResult) async -> [CKRecord.ID] {
+        var toDelete: [CKRecord.ID] = []
+        for record in records {
+            guard let race = Race(record: record, creator: record.creatorUserRecordID),
+                  let plan = await racePlan(race) else {
+                result.failures.append("A race you created couldn't be checked for other racers, so it was kept. Try again, or email us to remove it.")
+                continue
+            }
+            switch plan {
+            case .cancel, .delete:
+                toDelete.append(race.id)
+            case .request(let others):
+                switch await raceRequest(race, others) {
+                case .sent, .alreadySent: result.requested += 1
+                case .failed(let text): result.failures.append(text)
+                }
+            }
+        }
+        return toDelete
+    }
+
     /// Clears what this phone remembers about records now gone, and drops
     /// them from every list at once.
     private func forget(_ gone: [CKRecord.ID], kind: CommunityDataKind, me: String) {
@@ -368,7 +413,11 @@ struct CommunityDataDeletionRun {
                 let kept = (defaults.stringArray(forKey: key) ?? []).filter { !targets.contains($0) }
                 defaults.set(kept, forKey: key)
             }
-        case .posts, .challenges:
+        case .raceEntries:
+            let joined = (defaults.dictionary(forKey: RaceService.joinedKey) as? [String: String]) ?? [:]
+            let names = Set(gone.map(\.recordName))
+            defaults.set(joined.filter { !names.contains($0.value) }, forKey: RaceService.joinedKey)
+        case .posts, .challenges, .races:
             break
         }
     }

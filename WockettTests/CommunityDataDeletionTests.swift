@@ -15,7 +15,8 @@ struct CommunityDataDeletionTests {
     @Test("The delete covers exactly these public record types")
     func coveredTypes() {
         #expect(CommunityDataDeletion.kinds.map(\.recordType)
-                == ["CommunityVote", "WocketAchievement", "SharedRoute", "ChallengeEntry", "Challenge", "CommunityName"])
+                == ["CommunityVote", "WocketAchievement", "SharedRoute", "ChallengeEntry", "RaceEntry", "Challenge", "Race",
+                    "CommunityName"])
     }
 
     @Test("Reports, trail nominations and trail reports are named as what it can't delete")
@@ -127,7 +128,7 @@ struct CommunityDataDeletionTests {
         let report = await runner(store, defaults(), nameDeleted: { nameGone += 1 }).run { progress.append($0) }
         #expect(progress == CommunityDataDeletion.kinds)
         #expect(store.deleted == ["vote.p1._me", "post1", "route1", "route2", "entry1", "ch1", "name.mistyoak42"])
-        #expect(report.results.map(\.deleted) == [1, 1, 2, 1, 1, 1])
+        #expect(report.results.map(\.deleted) == [1, 1, 2, 1, 0, 1, 0, 1])
         #expect(!report.hasFailures)
         #expect(nameGone == 1, "the name claim is forgotten so the next post claims a new one")
     }

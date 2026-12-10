@@ -16,6 +16,10 @@ enum CommunityDestination: Hashable {
     case communityRoutes
     /// Challenges, with this one opened: a challenge link (ChallengeLink).
     case challenge(recordName: String)
+    /// The Races screen (races this phone is in).
+    case races
+    /// Races, with this one opened: a race link (RaceLink).
+    case race(recordName: String)
 }
 
 // MARK: - Routes Destination

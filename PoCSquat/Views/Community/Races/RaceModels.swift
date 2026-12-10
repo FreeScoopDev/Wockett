@@ -1,0 +1,351 @@
+import CloudKit
+import Foundation
+import Observation
+
+// Races (slice R2): the view models behind the Races screen, the track and
+// create. Each takes a `RaceEnvironment`, so tests run every flow on the
+// in-memory service and a fake step source. Rules come from the core
+// (RaceRules, RaceStandings, RaceJoinWindow); nothing here re-derives one.
+
+// MARK: - Races screen
+
+@MainActor
+@Observable
+final class RacesListModel {
+    struct Item: Identifiable {
+        let snapshot: RaceSnapshot
+        var id: String { snapshot.race.recordName }
+        var race: Race { snapshot.race }
+        var phase: RacePhase { snapshot.standings.phase }
+    }
+
+    private(set) var items: [Item] = []
+    private(set) var didLoad = false
+    private(set) var isLoading = false
+    /// A plain line when a refresh failed; the last standings stay.
+    private(set) var failure: String?
+
+    @ObservationIgnored let env: RaceEnvironment
+
+    init(env: RaceEnvironment) {
+        self.env = env
+    }
+
+    /// Newest first in each group.
+    var running: [Item] { group(.running) }
+    var upcoming: [Item] { group(.upcoming) }
+    var finished: [Item] { group(.ended) }
+
+    private func group(_ phase: RacePhase) -> [Item] {
+        items.filter { $0.phase == phase }.sorted { $0.race.startDate > $1.race.startDate }
+    }
+
+    /// Every joined race: fetched, my steps uploaded, standings refreshed. A
+    /// race that is gone (cancelled, removed, hidden) drops out of the list; a
+    /// race that fails to refresh keeps its last standings.
+    func load() async {
+        guard !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false; didLoad = true }
+        var failed: String?
+        var fresh: [Item] = []
+        for name in env.service.joinedRaceNames.sorted() {
+            let old = items.first { $0.id == name }
+            do {
+                let snapshot = try await RaceSync.bounded(env) { [env] () -> RaceSnapshot? in
+                    guard let race = try await env.service.fetchRace(recordName: name) else { return nil }
+                    return try await RaceSync.refresh(race, env: env)
+                }
+                if let snapshot { fresh.append(Item(snapshot: snapshot)) }
+            } catch {
+                failed = RaceWording.failure(error)
+                if let old { fresh.append(old) }
+            }
+        }
+        items = fresh
+        failure = failed
+    }
+
+    func remove(_ recordName: String) {
+        items.removeAll { $0.id == recordName }
+    }
+}
+
+// MARK: - One race
+
+@MainActor
+@Observable
+final class RaceTrackModel {
+    enum State: Equatable {
+        case loading
+        /// Missing, hidden or deleted.
+        case missing
+        /// Not in it yet: the join screen.
+        case joining
+        case racing
+        /// Couldn't load at all (no race to show yet).
+        case failed(String)
+    }
+
+    let recordName: String
+    private(set) var state: State = .loading
+    private(set) var race: Race?
+    private(set) var snapshot: RaceSnapshot?
+    private(set) var rows: [RaceRacerRow] = []
+    /// A plain line when the last refresh failed; the last standings stay.
+    private(set) var failure: String?
+    private(set) var isBusy = false
+    /// What a Join, Leave or Cancel came to, for an alert.
+    var actionMessage: String?
+
+    @ObservationIgnored let env: RaceEnvironment
+
+    init(recordName: String, env: RaceEnvironment, race: Race? = nil) {
+        self.recordName = recordName
+        self.env = env
+        self.race = race
+    }
+
+    var isCreator: Bool { race.map(env.isMyRace) ?? false }
+    var isJoined: Bool { env.service.joinedRaceNames.contains(recordName) }
+    var standings: RaceStandings? { snapshot?.standings }
+    var phase: RacePhase? { snapshot?.standings.phase }
+
+    /// Joining is open (share is offered to every racer while it is).
+    var joiningOpen: Bool {
+        guard let race else { return false }
+        return env.now() < race.halfway && (snapshot?.entries.count ?? 0) < RaceRules.maxRacers
+    }
+
+    /// The core's reason this phone can't join now, if any.
+    var joinRefusal: RaceJoinRefusal? {
+        guard let race else { return nil }
+        let entries = snapshot?.entries ?? []
+        return RaceJoinWindow.refusal(start: race.startDate, deadline: race.endDate, entryCount: entries.count,
+                                      hasOwnEntry: entries.contains(where: env.service.isMine), now: env.now())
+    }
+
+    var headline: String {
+        guard let race, let standings else { return "" }
+        return RaceWording.headline(rows: rows, standings: standings, race: race, now: env.now())
+    }
+
+    var timeLine: String {
+        guard let race, let standings else { return "" }
+        return RaceWording.timeLine(race: race, standings: standings, now: env.now())
+    }
+
+    var showsHealthHint: Bool {
+        guard let race, let phase, isJoined else { return false }
+        let total = snapshot?.myTally?.steps ?? rows.first(where: \.isMine)?.steps
+        return RaceWording.showsHealthHint(myTotal: total, race: race, phase: phase, now: env.now())
+    }
+
+    /// Opens the race: the track when joined, the join screen when not.
+    func load() async {
+        do {
+            let found = try await RaceSync.bounded(env) { [env, recordName] in
+                try await env.service.fetchRace(recordName: recordName)
+            }
+            guard let found else {
+                state = .missing
+                return
+            }
+            race = found
+        } catch {
+            if race == nil {
+                state = .failed(RaceWording.failure(error))
+                return
+            }
+            failure = RaceWording.failure(error)
+        }
+        await refresh()
+    }
+
+    /// Reads my steps, uploads them, fetches the others. A failure keeps the
+    /// standings already shown and says so in one line.
+    func refresh() async {
+        guard let race else { return }
+        do {
+            let fresh = try await RaceSync.bounded(env) { [env] in try await RaceSync.refresh(race, env: env) }
+            apply(fresh)
+            failure = nil
+        } catch {
+            failure = RaceWording.failure(error)
+            if snapshot == nil, state == .loading { state = .failed(failure ?? RaceWording.fallback) }
+        }
+    }
+
+    private func apply(_ fresh: RaceSnapshot) {
+        snapshot = fresh
+        rows = RaceRacerRow.rows(from: fresh.standings, isMine: env.service.isMine, labels: env.labels)
+        state = isJoined ? .racing : .joining
+    }
+
+    /// After a label changed: the names again, no network.
+    func relabel() {
+        guard let snapshot else { return }
+        apply(snapshot)
+    }
+
+    /// Joins with `emoji`. False, with the reason in `actionMessage`, when refused.
+    @discardableResult
+    func join(emoji: String) async -> Bool {
+        guard let race, !isBusy else { return false }
+        isBusy = true
+        defer { isBusy = false }
+        await env.askHealthAccess()
+        do {
+            _ = try await RaceSync.bounded(env) { [env] in try await env.service.join(race, emoji: emoji, now: env.now()) }
+            await refresh()
+            state = .racing
+            return true
+        } catch {
+            actionMessage = RaceWording.failure(error)
+            return false
+        }
+    }
+
+    /// Leaves the race. True once out.
+    @discardableResult
+    func leave() async -> Bool {
+        guard let race, !isBusy else { return false }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try await RaceSync.bounded(env) { [env] in try await env.service.leave(race) }
+            return true
+        } catch {
+            actionMessage = RaceWording.failure(error)
+            return false
+        }
+    }
+
+    /// The creator's Cancel / Delete, by the core's standings and `RaceDeletion`.
+    var deletionPlan: RaceDeletion.Plan? {
+        guard let race, isCreator else { return nil }
+        return RaceDeletion.plan(race: race, entries: snapshot?.entries ?? [], isMine: env.service.isMine,
+                                 now: env.now())
+    }
+
+    /// Cancels or deletes the race (deletes the race record, then my entry).
+    /// True once it is gone.
+    @discardableResult
+    func deleteRace() async -> Bool {
+        guard let race, isCreator, !isBusy else { return false }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try await RaceSync.bounded(env) { [env] in
+                try await env.deleteRecord(race.id)
+                // Best effort: an entry left behind belongs to a race nobody can open.
+                try? await env.service.leave(race)
+            }
+            env.markDeleted(race.id)
+            return true
+        } catch {
+            actionMessage = RaceWording.failure(error)
+            return false
+        }
+    }
+
+    func requestDeletion(others: Int) async {
+        guard let race else { return }
+        switch await env.requestDeletion(race, others) {
+        case .sent: actionMessage = RaceDeletion.requestSent
+        case .alreadySent: actionMessage = RaceDeletion.requestAlreadySent
+        case .failed(let text): actionMessage = text
+        }
+    }
+
+    /// A reported racer, gone from this phone's view at once.
+    func hideRacer(_ id: CKRecord.ID) {
+        rows.removeAll { $0.id == id.recordName }
+    }
+
+    func setLabel(_ text: String, for row: RaceRacerRow) {
+        env.labels.setLabel(text, for: row.account)
+        relabel()
+    }
+}
+
+// MARK: - Create
+
+@MainActor
+@Observable
+final class RaceCreateModel {
+    static let raceEmojis = ["🏁", "🏆", "🔥", "⚡️", "🌟", "🎯", "🚀", "🌿", "☀️", "❄️"]
+    static let racerEmojis = ["🦊", "🐢", "🐇", "🦄", "🐝", "🐙", "🦖", "🐧", "🦁", "🐼", "🦉", "🐸"]
+
+    var preset: RacePreset = .weekendRace {
+        didSet {
+            // The title follows the preset until the creator types their own.
+            if !titleEdited { title = preset == .custom ? "Step race" : preset.name }
+        }
+    }
+    var title = RacePreset.weekendRace.name {
+        didSet { if title != preset.name, title != "Step race" { titleEdited = true } }
+    }
+    private var titleEdited = false
+    var emoji = "🏁"
+    var racerEmoji = "🦊"
+    var startDate: Date
+    var customTarget = 30_000
+    var customDays = 5
+    private(set) var isSaving = false
+    /// The service's reason the last create failed.
+    var failure: String?
+
+    @ObservationIgnored let env: RaceEnvironment
+
+    init(env: RaceEnvironment) {
+        self.env = env
+        self.startDate = Self.defaultStart(now: env.now(), calendar: env.calendar)
+    }
+
+    /// Tomorrow at 8:00 local.
+    static func defaultStart(now: Date, calendar: Calendar) -> Date {
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        return calendar.date(bySettingHour: 8, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+    }
+
+    /// The start picker's bounds, from the core's rules.
+    var startRange: ClosedRange<Date> {
+        let now = env.now()
+        return now.addingTimeInterval(RaceRules.minStartLead)...now.addingTimeInterval(RaceRules.maxStartLead)
+    }
+
+    var draft: RaceDraft {
+        RaceDraft(title: title, emoji: emoji, preset: preset, startDate: startDate,
+                  customTargetSteps: customTarget, customLengthDays: customDays)
+    }
+
+    /// The core's reasons, in its order; empty when the race can be made.
+    var problems: [RaceProblem] {
+        var found = draft.problems(now: env.now())
+        if !RaceRules.isSingleEmoji(racerEmoji), !found.contains(.emojiInvalid) { found.append(.emojiInvalid) }
+        return found
+    }
+
+    /// Makes the race. Nil, with the reason in `failure`, when it fails.
+    func create() async -> Race? {
+        guard !isSaving else { return nil }
+        if let first = problems.first {
+            failure = first.errorDescription
+            return nil
+        }
+        isSaving = true
+        defer { isSaving = false }
+        await env.askHealthAccess()
+        do {
+            let made = try await RaceSync.bounded(env) { [env, draft, racerEmoji] in
+                try await env.service.createRace(draft, racerEmoji: racerEmoji, calendar: env.calendar, now: env.now())
+            }
+            failure = nil
+            return made.race
+        } catch {
+            failure = RaceWording.failure(error)
+            return nil
+        }
+    }
+}
