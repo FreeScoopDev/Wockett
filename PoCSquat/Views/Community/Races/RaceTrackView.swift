@@ -380,10 +380,7 @@ struct RaceTrackView: View {
         }
     }
 
-    private var leaveMessage: String {
-        RaceWording.leaveMessage(race: model.race, now: model.env.now(),
-                                 recorded: model.race.map { model.env.history.entry(for: $0.recordName) != nil } ?? false)
-    }
+    private var leaveMessage: String { model.leaveMessage }
 
     private var deletionTitle: String {
         switch confirmDeletion {

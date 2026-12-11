@@ -159,6 +159,52 @@ struct RaceModelsTests {
                                         to: calendar.startOfDay(for: start)).day == 1)
     }
 
+    // MARK: Leave message
+
+    /// An ended race of `others` other racers plus me, over for `overFor`.
+    private func endedRace(in h: Harness, others: Int, overFor: TimeInterval) throws -> Race {
+        let race = try othersRace(in: h.store, startIn: -(3 * 86_400 + overFor), racers: others)
+        h.store.insert(RaceEntry.newRecord(raceRecordName: race.recordName, displayName: "BraveOtter42",
+                                           emoji: "🦊", now: now.addingTimeInterval(-86_400)),
+                       creator: "_me", createdAt: now.addingTimeInterval(-86_400))
+        return race
+    }
+
+    @Test func leaveWarnsOnlyWhileTheResultIsProvisional() async throws {
+        // Over for an hour, the other racer not synced since: provisional.
+        let h = harness()
+        let provisional = try endedRace(in: h, others: 1, overFor: hour)
+        let early = RaceTrackModel(recordName: provisional.recordName, env: h.env)
+        await early.load()
+        #expect(early.standings?.isFinal == false)
+        #expect(early.leaveMessage.contains(RaceWording.leaveBeforeFinal))
+
+        // Nobody else joined: final at once and never recorded, so no "not final yet".
+        let alone = try endedRace(in: h, others: 0, overFor: hour)
+        let solo = RaceTrackModel(recordName: alone.recordName, env: h.env)
+        await solo.load()
+        #expect(solo.standings?.isFinal == true)
+        #expect(!solo.leaveMessage.contains(RaceWording.leaveBeforeFinal))
+        #expect(solo.leaveMessage.contains("from your list on this phone"))
+
+        // Past the day of grace: final.
+        let old = try endedRace(in: h, others: 1, overFor: 2 * 86_400)
+        let late = RaceTrackModel(recordName: old.recordName, env: h.env)
+        await late.load()
+        #expect(late.standings?.isFinal == true)
+        #expect(!late.leaveMessage.contains(RaceWording.leaveBeforeFinal))
+    }
+
+    @Test func leaveDoesNotWarnForARaceAlreadyInTheRecord() async throws {
+        let h = harness()
+        let race = try endedRace(in: h, others: 1, overFor: 2 * 86_400)
+        try await h.service.restoreJoins()
+        let model = RaceTrackModel(recordName: race.recordName, env: h.env)
+        await model.load()
+        #expect(h.env.history.entry(for: race.recordName) != nil)
+        #expect(!model.leaveMessage.contains(RaceWording.leaveBeforeFinal))
+    }
+
     // MARK: Join
 
     @Test func joinFromALinkPutsMeInTheStandings() async throws {

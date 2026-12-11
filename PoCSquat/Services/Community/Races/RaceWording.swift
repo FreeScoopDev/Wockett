@@ -210,17 +210,16 @@ enum RaceWording {
 extension RaceWording {
     /// What Leave does, said before it happens: before the start the entry is
     /// removed; while racing it stays in the standings marked left; after the
-    /// end only this phone forgets the race. `recorded` is whether the race
-    /// is already in this phone's race history (`RaceHistoryStore`): a race
-    /// let go before its result was final there never counts, so the message
-    /// says so.
-    static func leaveMessage(race: Race?, now: Date, recorded: Bool) -> String {
+    /// end only this phone forgets the race. `settled` is whether the result
+    /// is final or already in this phone's race history: a race let go while
+    /// its result is still provisional never counts, so the message says so.
+    static func leaveMessage(race: Race?, now: Date, settled: Bool) -> String {
         guard let race, now >= race.startDate else {
             return "The race hasn't started, so your entry is removed. You can join again with the link while joining is open."
         }
         if now >= race.endDate {
             let over = "The race is over. It goes from your list on this phone; your result stays in the race for everyone else."
-            return recorded ? over : over + " " + leaveBeforeFinal
+            return settled ? over : over + " " + leaveBeforeFinal
         }
         return "You stay in the standings with the steps you have, marked as left, and your steps stop counting. The race goes on for everyone else."
     }
