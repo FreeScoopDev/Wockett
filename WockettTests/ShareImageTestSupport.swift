@@ -4,31 +4,52 @@ import UIKit
 // MARK: - Share card images under test
 //
 // The share-card tests render a card with the app's own `image` function and
-// check it is the fixed size and not blank. On the CI runner (a loaded VM,
-// simulator drawing without a real GPU) `ImageRenderer` has now and then
-// handed back a single-colour image that a re-run draws correctly
-// (2026-12-10, `RecapSummaryTests` and `RaceResultTests`). The cards draw
-// nothing asynchronously (no `AsyncImage`, `.task`, asset images or
-// materials), and the app renders once, synchronously, on the main actor.
+// check it is the fixed size and not blank. On the CI runner (a VM whose
+// simulator has no real GPU) `ImageRenderer` hands back an all-black image
+// while the renderer is still building a Metal pipeline the card needs for
+// the first time in that process. The CI logs show it every time (PR #354,
+// runs 48667544337 and 48682946027; `RecapSummaryTests` on #352): "building
+// pipeline primitive_coverage… took 22.3 seconds" (or `path_exterior`, 1.5
+// to 22 s) on a background thread, and on the main thread "image provider …
+// timed out while waiting for phase 6", once per blank render. A host that
+// xcodebuild relaunched after a hang starts cold, so the first card it draws
+// is the one that fails. Renders after the pipeline is built come out right,
+// in the same process (the Recap card a few seconds later in that run).
 //
-// So a test renders again, a fixed small number of times, while the result is
-// blank, and then checks the last image as before. A card that is really blank
-// is blank every time and still fails. No sleeps, no skips.
+// So a test renders again while the result is blank, until a deadline longer
+// than the slowest pipeline build seen, and then checks the last image as
+// before. A card that is really blank is blank every time and still fails.
+// The pipeline is built on another thread and signals nothing a test could
+// await, so between renders the test waits a moment (a blank render can also
+// return at once, without the renderer's own 2 s wait). It blocks the thread
+// rather than running the main run loop, so no other test's main-actor work
+// runs nested inside this one. On a machine with a GPU the first render is
+// right and none of this runs.
 
 enum ShareImageTestSupport {
-    /// Renders at most this many times before a test checks what it got.
-    static let attempts = 3
+    /// How long a test keeps rendering a blank card: past the slowest
+    /// pipeline build seen on CI (22.3 s).
+    static let deadline: TimeInterval = 60
+    /// How long a test waits between two blank renders.
+    static let pause: TimeInterval = 0.5
 
     /// The card from `render`: the first image that is not blank, or else the
-    /// last one (nil or blank), for the test's own checks to fail on.
+    /// last one (nil or blank) at the deadline, for the test's own checks to
+    /// fail on.
     @MainActor
     static func render(_ render: () -> UIImage?) -> UIImage? {
-        var image: UIImage?
-        for _ in 0..<attempts {
+        let giveUp = Date().addingTimeInterval(deadline)
+        var image = render()
+        while !isCard(image), Date() < giveUp {
+            Thread.sleep(forTimeInterval: pause)
             image = render()
-            if let cg = image?.cgImage, distinctColours(cg) > 2 { return image }
         }
         return image
+    }
+
+    private static func isCard(_ image: UIImage?) -> Bool {
+        guard let cg = image?.cgImage else { return false }
+        return distinctColours(cg) > 2
     }
 
     /// How many different colours a coarse grid of the image holds.
