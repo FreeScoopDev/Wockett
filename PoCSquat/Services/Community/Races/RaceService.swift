@@ -195,7 +195,9 @@ protocol RaceServicing: AnyObject {
     /// Before the start: deletes this account's entry. From the start on:
     /// marks it left (`leftAt` = `now`); it stays in the race with what it
     /// had and is no longer synced. After the deadline the record is not
-    /// touched. In every case this phone forgets the race.
+    /// touched, and this phone remembers it let the race go, so neither
+    /// `restoreJoins` nor a later sync takes it back. In every case this
+    /// phone forgets the race.
     func leave(_ race: Race, now: Date) async throws
     /// Record names of the races this phone joined or created (and has not
     /// left). After a reinstall or on a second phone, `restoreJoins` refills it.
@@ -231,6 +233,12 @@ final class RaceService: RaceServicing {
     /// [raceRecordName: entryRecordName] of the races this phone is in:
     /// record names only, like `ChallengeService.joinedKey`.
     static let joinedKey = "wkt_joinedRaceEntries_v1"
+    /// Record names of races left after their deadline. Such an entry is not
+    /// marked left (the result stays for everyone), so this list is what
+    /// keeps `restoreJoins` and adoption from bringing the race back. On this
+    /// phone only; the newest `letGoLimit` are kept.
+    static let letGoKey = "wkt_raceLetGo_v1"
+    static let letGoLimit = 200
 
     private let store: RaceRecordStore
     private let suspensions: SuspensionService
@@ -350,6 +358,7 @@ final class RaceService: RaceServicing {
     func leave(_ race: Race, now: Date) async throws {
         if now >= race.endDate {
             // The race is over: the record stays as it is; only this phone lets go.
+            rememberLetGo(raceRecordName: race.recordName)
             forgetJoin(raceRecordName: race.recordName)
             return
         }
@@ -367,6 +376,7 @@ final class RaceService: RaceServicing {
     /// (a reinstall, or a second phone). Nil when the account has none.
     private func myEntryName(in race: Race, now: Date) async throws -> String? {
         if let remembered = joinedEntries[race.recordName] { return remembered }
+        if letGo.contains(race.recordName) { return nil }
         let mine = try await readEntries(for: race, now: now)
             .filter { moderation.isMine($0.author) && !$0.hasLeft }
         guard let adopted = RaceRoster.racers(mine).first else { return nil }
@@ -388,7 +398,8 @@ final class RaceService: RaceServicing {
             newest[raceName] = (record.recordID.recordName, synced)
         }
         var joined = joinedEntries
-        for (raceName, found) in newest where joined[raceName] == nil {
+        let letGo = Set(letGo)
+        for (raceName, found) in newest where joined[raceName] == nil && !letGo.contains(raceName) {
             joined[raceName] = found.entryName
         }
         defaults.set(joined, forKey: Self.joinedKey)
@@ -422,6 +433,13 @@ final class RaceService: RaceServicing {
         var joined = joinedEntries
         joined[raceRecordName] = entryRecordName
         defaults.set(joined, forKey: Self.joinedKey)
+    }
+
+    private var letGo: [String] { defaults.stringArray(forKey: Self.letGoKey) ?? [] }
+
+    private func rememberLetGo(raceRecordName: String) {
+        let kept = (letGo.filter { $0 != raceRecordName } + [raceRecordName]).suffix(Self.letGoLimit)
+        defaults.set(Array(kept), forKey: Self.letGoKey)
     }
 
     func forgetJoin(raceRecordName: String) {
@@ -461,6 +479,12 @@ final class RaceService: RaceServicing {
     /// The entry record names remembered in `defaults`.
     static func rememberedEntryNames(in defaults: UserDefaults) -> [String] {
         ((defaults.dictionary(forKey: joinedKey) as? [String: String]) ?? [:]).values.sorted()
+    }
+
+    /// Forgets which races were left after their deadline (Delete my
+    /// community data: nothing about races stays on the phone).
+    static func forgetLetGo(in defaults: UserDefaults) {
+        defaults.removeObject(forKey: letGoKey)
     }
 
     /// Forgets the races whose remembered entry is one of `entryRecordNames`.

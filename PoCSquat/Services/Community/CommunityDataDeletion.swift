@@ -288,6 +288,7 @@ struct CommunityDataDeletionRun {
         for key in [RaceLabelStore.key, RaceFinishMemory.celebratedKey, RaceFinishMemory.rematchKey] {
             defaults.removeObject(forKey: key)
         }
+        RaceService.forgetLetGo(in: defaults)
         // No race pings or remembered standings for races just deleted or left.
         raceSync.forgetAll()
         raceSync.pokes?.forgetAll()
