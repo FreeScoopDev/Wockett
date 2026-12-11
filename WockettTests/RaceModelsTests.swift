@@ -202,7 +202,12 @@ struct RaceModelsTests {
         let model = RaceTrackModel(recordName: race.recordName, env: h.env)
         await model.load()
         #expect(h.env.history.entry(for: race.recordName) != nil)
-        #expect(!model.leaveMessage.contains(RaceWording.leaveBeforeFinal))
+        // A screen that has no standings yet (not loaded, or offline) goes by the record alone.
+        let unloaded = RaceTrackModel(recordName: race.recordName, env: h.env, race: race)
+        #expect(unloaded.standings == nil)
+        #expect(!unloaded.leaveMessage.contains(RaceWording.leaveBeforeFinal))
+        h.env.history.removeAll()
+        #expect(unloaded.leaveMessage.contains(RaceWording.leaveBeforeFinal))
     }
 
     // MARK: Join
