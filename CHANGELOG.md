@@ -5,6 +5,236 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.22] - 2026-12-10
+
+### Added
+- Races: a step race between friends, joined only by its link. Community
+  gains a Races card and a Races screen listing the races this phone is in
+  (Running, Upcoming, Finished); there is no browsing or searching, so a race
+  is only ever seen by people who were sent its link. Starting one takes a
+  preset (Day dash, Weekend race, Week race, Long haul or Custom), a name, an
+  emoji and a start time, then offers the share sheet. The race screen draws
+  the course with each racer's emoji between the start line and the finish
+  flag, the standings with when each racer last synced, and a headline saying
+  your place and gap. Your steps are read from Health and uploaded when the
+  screen opens, on pull to refresh and when the app comes to the front; a
+  failure keeps the last standings and says so in one line.
+- Private labels for racers ("Sam from work"), up to 20 characters, kept on
+  this phone only and never uploaded or shared, because racers otherwise
+  appear under generated names.
+- Leave, cancel (creator, before the start), a delete request after the start
+  (as for challenges), and Report for a race or a racer. Delete my data now
+  removes race entries and the races you created that haven't started or
+  only you are in.
+- A race's track screen has "Mute updates for this race" / "Unmute" in its
+  menu, and says when the race is muted. The "Race updates" switch in
+  Settings still covers every race; this is for one noisy race.
+- Races: the finish. The first time a race opens after you cross the line,
+  or once an ended race's result can no longer change your place, a short
+  celebration plays once (a still picture with Reduce Motion; VoiceOver's
+  escape gesture closes it) and leads to the result. It waits for that
+  because a provisional "You won!" could turn into 2nd when a late phone
+  syncs, and it never plays twice. The result has a podium for 1st to 3rd
+  (tied racers share a step) and the full order, your own row marked.
+  Finishers were placed by how long they took, so their step on the podium
+  shows that time and their row reads "Finished in 2 d 7 h 53 min · 23,100
+  steps now"; everyone else was placed by steps and shows steps. Showing
+  running totals beside places decided by time made 2nd look ahead of 1st. A
+  provisional result says how many racers it is waiting for and updates when
+  the phone syncs; "nobody joined" and a race nobody finished (the leader at
+  the deadline wins) each say what happened. Racers who left show as left,
+  hidden racers as "Hidden racer", and private labels show as everywhere.
+- Rematch: one tap makes the same race again (same preset or custom target
+  and length, same name), starting tomorrow at 8:00, and opens the share
+  sheet with its link. Wockett can't invite people itself, so the screen
+  says to send the link; the finished race then shows "Rematch started" with
+  a way into the new one on this phone. If that rematch is cancelled or
+  deleted, the next time the result opens or refreshes the line goes and
+  Rematch is offered again (not when the phone is just offline).
+- A share card of your own result: the race's name, your place, your steps,
+  the target, how many raced and the days it took, in the Year in review
+  card's style. It carries no other racer's name, label, emoji or total, is
+  made on the phone and nothing is uploaded. It is offered once your place
+  can't change any more (the result is final, or you finished and everyone
+  has synced since).
+- A race you left (on this or another phone) offers no celebration, share
+  card or rematch.
+- "Delete my community data" also clears what this iPhone keeps about races:
+  private labels, celebrations shown and rematches started.
+- The photo library permission text now covers any card you save, not only
+  a walk's.
+- The Races screen marks finished races with your place, gold, silver or
+  bronze for 1st to 3rd.
+- Races: reasons to race again. Eight Races badges join Streaks & Badges, in
+  their own group, with the same pins, progress rings and celebration as
+  the others: Off the Line (finish a race), First Win, Hat Trick (3 wins),
+  Champion (10 wins), Podium Regular (top 3 five times, in races
+  of 4 or more racers), Photo Finish (win
+  by under 500 steps or 10 minutes), Comeback Kid (win after trailing the
+  leader by a fifth of the target) and Full House (finish a race of 8).
+- Your record against each racer, "You 3, BraveOtter42 1", counted over the
+  final races you were both in by who placed higher (a tie counts for
+  neither). It shows under the racer on a race's standings and on its
+  result, with your private label when you set one; a hidden racer is only
+  ever "Hidden racer".
+- The Races screen gains "Your racing" (races won, races finished and your
+  win streak once it reaches 2, with your best kept) and Rivals: everyone
+  you have raced, most races together first, with your record. The You
+  card on the Community hub already has its four numbers in a row, so races
+  won are shown on the Races screen only.
+- Pokes in races: from a racer's row on the track of a running race, send
+  one of three presets (👋 "Catch me if you can", 🔥 "You're on fire",
+  🐢 "Too slow!"). A little needling between friends with nothing to
+  moderate: the record carries only a kind code, never text, emoji or an
+  image. At most 3 a race day to one racer, none to yourself, none before
+  the start or after the end, and none from a suspended account. The
+  sender's phone keeps the count and also checks its own pokes in the
+  cloud, so a reinstall doesn't reset it; the receiver counts again by
+  the server's date and ignores anything outside the rules (an unknown
+  kind, someone not in the race, a poke to someone else, a racer who left
+  or is hidden or blocked). Pokes arrive on the race's usual sync, in
+  front or in the background, as one local notification per sync ("3
+  pokes from 2 racers"), never a remote push, so they can be an hour or
+  more late and the words say so. They show on the track as a small mark
+  on the sender's marker and a short "Pokes" list. No ping while you're
+  looking at the race, with pokes muted for the race, the race muted, or
+  "Race updates" off. Leaving a race deletes the pokes you sent in it,
+  Delete my community data deletes all of them, and pokes are never read
+  for a race whose result is final.
+- A web page for race links (`wockett.app/r/?id=…`), built like the challenge
+  page. Every race invite is a link, often to someone without the app, so the
+  page has to explain the race and offer the App Store: it shows the race's
+  emoji, title, step target, when it starts (or that it is under way or over),
+  how many racers are in and whether joining is still open. It never shows a
+  racer's name or step total. A record outside the app's bounds, a suspended
+  author or a failed fetch leaves a generic "Wockett race" page, which is
+  also what everyone sees until the Race record types are deployed to
+  Production. The association file gains `/r/` so the link opens the app
+  where it is installed (the app side comes with the race screens).
+- The staff dashboard handles reports on races and on racers' entries, and a
+  race creator's request to delete a race others have joined. Without it,
+  race reports would pile up unseen and the app's promise that "the Wockett
+  team removes it" would be false. A reported race shows its title, emoji,
+  author, target, dates and entries; removing it also deletes its entries,
+  one entry can be removed on its own, and an owner's request counts per day
+  as a challenge's does. "Also remove their items" on Suspend now includes
+  their races. Until the races release deploys `Race` and `RaceEntry` to the
+  Production schema, the dashboard treats them as absent and everything else
+  works as before.
+
+### Changed
+- Tapping a race ping opens that race, also when the tap launches the app,
+  so a ping always leads somewhere.
+- Creating or joining a race schedules its start and "ending soon" pings at
+  once instead of at the next background sync; leaving or cancelling removes
+  them, and "Delete my community data" forgets every race's pings, stored
+  standings and mutes too.
+- Race pings name a racer by the private label you gave them (never for a
+  hidden racer), so "Mum has passed you" instead of a generated name.
+- Delete my community data also clears your race history and race
+  standings on this iPhone (cancelling any race pings still scheduled), and
+  says so before it starts.
+- The privacy policy covers what version 1.22 adds: races you join show your
+  community name, emoji and step total to everyone with the race's link, and
+  Save Image covers a race result card. The policy has to say what the app
+  publishes before the version that publishes it ships. (Added at the release
+  cut: #359 changed the policy without a `changelog.d/` entry.)
+
+### Fixed
+- A podium step shows a finisher's whole time, minutes included, so two
+  finishers in the same hour past the first day no longer read the same.
+- Opening a race from a link no longer leaves the Races screen redrawing
+  without end and ignoring taps. The Races screen pushed the race while its
+  own push was still animating; the navigation stack rebuilt the Races
+  screen on every update during that animation, each rebuild changed it
+  again, and the push never finished. The hub now pushes it through an
+  Equatable wrapper, so a rebuild with the same link changes nothing. The
+  race history is also covered by a test that the screens' refreshes and a
+  background sync, all through the one coordinator, write a final race once,
+  not at every refresh.
+
+### Internal
+- Groundwork for Races, step races between friends who join by link: the
+  rules (presets, limits, the join window), the `Race` and `RaceEntry`
+  public records with every number bounded, a racer's Apple Health step
+  total and the moment it crossed the target (hand-entered steps left out),
+  standings with provisional and final results, and the service that
+  creates, joins, updates and leaves a race. Built first and on its own so
+  the screens, background sync and rewards that follow share one tested set
+  of rules. Nothing in this change is visible in the app yet.
+- `RaceLink` builds and reads `https://wockett.app/r/?id=…` by the same rule
+  as `ChallengeLink`, with hostile-input tests. A Debug launch argument
+  (`-WKTRaceDemo`, `-WKTRaceDemoJoin`, `-WKTRaceDemoOpen <name>`) seeds races
+  in memory for screenshots without iCloud or Health.
+- Races keep moving while Wockett is closed: on the hourly Health step wake
+  and the hourly background refresh, the phone uploads the racer's steps
+  and the moment they crossed the target, reads the other racers, and
+  remembers the standings it saw. Local notifications (never remote push)
+  say when a race starts, when someone passes you (at most once every 3
+  hours per race, several passers in one), when the first racer finishes,
+  when you finish, 3 hours before the deadline (1 hour for a one-day race)
+  and when the result is final. They arrive when the phone next wakes, so
+  the words never claim they are live. A "Race updates" switch in Settings
+  turns them all off and each race can be muted; sync carries on either
+  way. Each wake does at most 3 races inside its own time limit, after the
+  work that was already there, so steps, the widget and the other nudges
+  are never held up. The screens that show races arrive separately.
+  When Health can't be read (the phone is locked, which is when most
+  wakes come), the phone skips its own upload but still reads the field:
+  "someone finished" and "result final" still arrive, while a pass waits
+  for the next wake that can read your steps (your last upload is usually
+  behind your real total, so it would claim passes that never happened). A
+  hidden racer is never named in a ping, not even by a private label, and
+  a racer who has left never "passes" you. A wake that runs out of time
+  stops before uploading or pinging, so nothing arrives late from it.
+- One sync path for races: the screens' refresh (`RaceSync.refresh`) now
+  calls `RaceSyncCoordinator.syncRace`, so a foreground refresh uploads,
+  stores the standings and decides pings by the same rules as a background
+  wake, and the next wake doesn't ping again for what the screen already
+  showed. While a race's track screen is up (and the app in front), every
+  sync of that race is quiet, whoever started it (the list, coming to the
+  front, a Health wake): it stores the standings and marks finishes but
+  raises no ping for a change the person is looking at. A per-call flag
+  could not do that, because the track's refresh joins one the list already
+  started. A cancelled coordinator sync no longer holds its race, so a hung
+  Health read can't block later refreshes, and it no longer uploads, stores
+  or pings when it comes back late (a newer save could have been overwritten
+  by an older one, or a stale pass pinged); a screen meeting a background
+  sync of the same race waits for it (or its cancellation) and then syncs
+  again.
+- `RaceResult` builds the result from the core's standings (it ranks
+  nothing itself); `RaceRematch` reads a race's preset back from its target
+  and length; `RaceFinishMemory` keeps, on this phone only, which races have
+  celebrated and which rematch came from which race. The Debug seed gains a
+  won race, a provisional one, one nobody finished and one nobody joined.
+- Gold, silver and bronze are one design-system colour (`Color.podium`),
+  used by challenges' leaderboards and races alike; race times share one
+  day/hour/minute split (`RaceWording.split`).
+- Rewards are counted from a race history kept on this phone only
+  (`RaceHistoryStore`, written once per race when its result goes final,
+  from both the screens' refresh and the background sync), because the
+  public race records can be deleted later. Nothing new is uploaded: no
+  record type, no field, no public record of wins. A provisional result
+  never counts. Badge Hunter keeps counting only the badges it counted
+  before, so its rule is unchanged. The Debug seed (`-WKTRaceDemo`) adds
+  seven past races so the rewards show on a Simulator.
+- Races reach the Apple Watch. After each race sync the phone works out the
+  one race that matters most (the running race with the nearest deadline,
+  else the next one to start) and adds a small summary of it to the watch
+  glance: title, emoji, my steps, the target, my place (and whether it is
+  shared), how many racers, and when the phone worked it out. It travels
+  with the steps and pets through the same send policy and 15-minute
+  complication budget, so it costs no new transfer. A new "Race"
+  complication draws Wockett's own ring, steps over the target with my
+  place in the middle ("2nd", "=2nd" on a tie), and the rectangular one adds
+  the title and the time left; with no race it is a quiet flag that opens
+  the app. The numbers are the phone's last sync, not live watch steps, so
+  anything older than 3 hours is drawn dimmed with its age, and the Watch
+  app's read-only Race row says "As of" the time. The summary is optional
+  in the payload: watches and phones from before races read each other's
+  payloads as before, and a race a watch cannot read never costs it the
+  steps and pets.
+
 ## [1.21] - 2026-12-04
 
 ### Added
