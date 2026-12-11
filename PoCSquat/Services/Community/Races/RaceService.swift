@@ -376,7 +376,10 @@ final class RaceService: RaceServicing {
     /// (a reinstall, or a second phone). Nil when the account has none.
     private func myEntryName(in race: Race, now: Date) async throws -> String? {
         if let remembered = joinedEntries[race.recordName] { return remembered }
-        if letGo.contains(race.recordName) { return nil }
+        // Let go after the deadline stays let go. Before the deadline the list
+        // cannot be right (a wrong clock at the time of leaving), so the
+        // running race is taken back as after a reinstall.
+        if now >= race.endDate, letGo.contains(race.recordName) { return nil }
         let mine = try await readEntries(for: race, now: now)
             .filter { moderation.isMine($0.author) && !$0.hasLeft }
         guard let adopted = RaceRoster.racers(mine).first else { return nil }

@@ -325,6 +325,19 @@ struct RaceServiceTests {
         #expect(h.service.joinedRaceNames == [race.recordName])
     }
 
+    /// Left with a clock that was ahead: while the race is really still
+    /// running, the next update takes the entry back.
+    @Test func aRaceLetGoByAWrongClockIsTakenBackWhileRunning() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store, startIn: -hour)
+        _ = try await h.service.join(race, emoji: "🦊", now: now)
+        try await h.service.leave(race, now: race.endDate.addingTimeInterval(hour))
+        let updated = try await h.service.updateMyEntry(in: race, steps: 4_000, finishedAt: nil,
+                                                        syncedAt: now, now: now)
+        #expect(updated?.steps == 4_000)
+        #expect(h.service.joinedRaceNames == [race.recordName])
+    }
+
     /// Other races of mine still come back after one was let go.
     @Test func restoreKeepsRacesNotLetGo() async throws {
         let h = harness()

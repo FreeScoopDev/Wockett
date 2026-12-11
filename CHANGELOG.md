@@ -160,7 +160,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   finished race does not mark your entry as left (the result stays for
   everyone), so the once-per-launch restore of your races found it again and
   the next sync uploaded to it. The phone now remembers the races it let go
-  (`wkt_raceLetGo_v1`, cleared by Delete my community data).
+  (`wkt_raceLetGo_v1`, cleared by Delete my community data once your race
+  entries are confirmed gone).
 - A podium step shows a finisher's whole time, minutes included, so two
   finishers in the same hour past the first day no longer read the same.
 - Opening a race from a link no longer leaves the Races screen redrawing

@@ -288,7 +288,12 @@ struct CommunityDataDeletionRun {
         for key in [RaceLabelStore.key, RaceFinishMemory.celebratedKey, RaceFinishMemory.rematchKey] {
             defaults.removeObject(forKey: key)
         }
-        RaceService.forgetLetGo(in: defaults)
+        // The races left after their deadline: forgotten only when every race
+        // entry is confirmed gone. One that survived a failed lookup would
+        // otherwise come back through `restoreJoins`.
+        if report.results.first(where: { $0.kind == .raceEntries })?.failures.isEmpty ?? true {
+            RaceService.forgetLetGo(in: defaults)
+        }
         // No race pings or remembered standings for races just deleted or left.
         raceSync.forgetAll()
         raceSync.pokes?.forgetAll()
