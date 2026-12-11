@@ -328,8 +328,13 @@ struct RaceResultTests {
                                   claimName: { "BraveOtter42" }, defaults: defaults)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(identifier: "Europe/London"))
+        let labels = RaceLabelStore(defaults: defaults)
+        let coordinator = RaceSyncCoordinator(
+            service: service, steps: NoSteps(),
+            notifications: NotificationService(center: FakeNotificationCenter(status: .provisional), defaults: defaults),
+            defaults: defaults, labels: labels, clock: { self.now })
         let env = RaceEnvironment(
-            service: service, steps: NoSteps(), labels: RaceLabelStore(defaults: defaults),
+            service: service, steps: NoSteps(), labels: labels, coordinator: coordinator,
             isMyRace: { moderation.isMine($0.author) }, myName: { "BraveOtter42" },
             markDeleted: { _ in }, requestDeletion: { _, _ in .sent },
             askHealthAccess: {}, now: { self.now }, calendar: calendar)
@@ -342,6 +347,8 @@ struct RaceResultTests {
         #expect(RaceRematch.lengthDays(made) == 5)
         #expect(made.startDate == RaceCreateModel.defaultStart(now: now, calendar: calendar))
         #expect(service.joinedRaceNames.contains(made.recordName))
+        // The rematch goes through the normal create, so the coordinator knows it (didJoin).
+        #expect(coordinator.memory.record(made.recordName) != nil)
         let mine = try await service.fetchEntries(for: made, now: now)
         #expect(mine.map(\.emoji) == ["🦉"])
         #expect(RaceFinishMemory(defaults: defaults).rematch(of: old.recordName) == made.recordName)

@@ -384,10 +384,9 @@ final class NotificationService {
         }
     }
 
-    // R3-WIRE: the app root's `handleNotificationAction` (run from `.task` at
-    // launch and on `pendingAction` changes) gets a `NotificationAction.openRace`
-    // case that posts this record name to slice 2's race link inbox.
     /// The race a race-ping tap asked to open, once; nil when there is none.
+    /// The app root hands it to `RaceLinkInbox.takePendingRace(from:)` on
+    /// `NotificationAction.openRace` and from `.task` at launch.
     func consumePendingRace() -> String? {
         defer {
             pendingRaceRecordName = nil
