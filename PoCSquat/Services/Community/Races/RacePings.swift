@@ -26,6 +26,8 @@ enum RaceNotice: String, CaseIterable {
     case endingSoon = "ending-soon"
     /// The result became final.
     case final
+    /// Races R6: pokes received in one sync (several collapse into one).
+    case poke
 }
 
 enum RaceNotifications {

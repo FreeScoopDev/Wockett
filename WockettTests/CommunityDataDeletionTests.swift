@@ -16,7 +16,8 @@ struct CommunityDataDeletionTests {
     @Test("The delete covers exactly these public record types")
     func coveredTypes() {
         #expect(CommunityDataDeletion.kinds.map(\.recordType)
-                == ["CommunityVote", "WocketAchievement", "SharedRoute", "ChallengeEntry", "RaceEntry", "Challenge", "Race",
+                == ["CommunityVote", "WocketAchievement", "SharedRoute", "ChallengeEntry", "RacePoke", "RaceEntry", "Challenge",
+                    "Race",
                     "CommunityName"])
     }
 
@@ -153,7 +154,7 @@ struct CommunityDataDeletionTests {
         let report = await runner(store, defaults(), nameDeleted: { nameGone += 1 }).run { progress.append($0) }
         #expect(progress == CommunityDataDeletion.kinds)
         #expect(store.deleted == ["vote.p1._me", "post1", "route1", "route2", "entry1", "ch1", "name.mistyoak42"])
-        #expect(report.results.map(\.deleted) == [1, 1, 2, 1, 0, 1, 0, 1])
+        #expect(report.results.map(\.deleted) == [1, 1, 2, 1, 0, 0, 1, 0, 1])
         #expect(!report.hasFailures)
         #expect(nameGone == 1, "the name claim is forgotten so the next post claims a new one")
     }
@@ -315,6 +316,27 @@ struct CommunityDataDeletionTests {
         #expect(removed.contains(NotificationKind.race(.endingSoon, "joined").identifier))
         #expect(coordinator.memory.records.isEmpty)
         #expect(!coordinator.isMuted(raceRecordName: "joined"))
+    }
+
+    @Test("Race pokes (R6): found by creator and as remembered, deleted, and the phone forgets every race's pokes")
+    func racePokesDeletedAndForgotten() async throws {
+        let d = defaults()
+        let state = ["joined": RacePokeRaceState(checked: true, sent: [
+            RacePokeSent(recordName: "sent1", toEntryRecordName: "e", at: Date())])]
+        d.set(try JSONEncoder().encode(state), forKey: RacePokeService.statesKey)
+        let coordinator = raceCoordinator(d)
+        let pokes = RacePokeService(store: InMemoryRacePokeStore(), isMine: { _ in false },
+                                    ensureCanPost: {}, defaults: d)
+        coordinator.pokes = pokes
+        pokes.setMuted(true, raceRecordName: "joined")
+        #expect(pokes.states["joined"] != nil)
+        let store = FakeStore()
+        store.byType = ["RacePoke": [record("RacePoke", "found1", [:])]]
+        let report = await runner(store, d, raceSync: coordinator).run()
+        #expect(Set(store.deleted).isSuperset(of: ["found1", "sent1"]))
+        #expect(report.results.first { $0.kind == .racePokes }?.deleted == 2)
+        #expect(!pokes.isMuted(raceRecordName: "joined"))
+        #expect(pokes.states.isEmpty)
     }
 
     @Test("Remembered race entries are deleted even when the creator query fails, and only those are forgotten")

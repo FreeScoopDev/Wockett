@@ -458,6 +458,44 @@ struct RaceWatchFeedTests {
         #expect(feed.current(joined: service.joinedRaceNames, now: RW.now) == nil)
         #expect(defaults.data(forKey: RaceWatchFeed.key) == nil)
     }
+
+    @Test("A looked-at (quiet) sync still tells the watch hook its view")
+    func quietSyncTellsWatch() async throws {
+        let race = try RW.race("hooked")
+        let (coordinator, feed, service) = Self.hooked(race, steps: HookSteps(race: race), defaults: RW.defaults())
+        var views = 0
+        coordinator.onRaceView = { name, view, myStepsRead, now in
+            if view != nil { views += 1 }
+            feed.record(name, view: view, myStepsRead: myStepsRead, now: now)
+        }
+        coordinator.beginLooking(raceRecordName: "hooked")
+        #expect(coordinator.isLookedAt(raceRecordName: "hooked"))
+        _ = await coordinator.syncRace(named: "hooked")
+        #expect(views == 1)
+        #expect(feed.current(joined: service.joinedRaceNames, now: RW.now)?.steps == 4_000)
+    }
+
+    @Test("A sync cancelled during the Health read tells the watch hook nothing")
+    func cancelledSyncTellsNothing() async throws {
+        let race = try RW.race("hooked")
+        let steps = HookSteps(race: race)
+        let (coordinator, feed, service) = Self.hooked(race, steps: steps, defaults: RW.defaults())
+        var calls = 0
+        coordinator.onRaceView = { name, view, myStepsRead, now in
+            calls += 1
+            feed.record(name, view: view, myStepsRead: myStepsRead, now: now)
+        }
+        var sync: Task<RaceSyncResult, Never>?
+        steps.onRead = { sync?.cancel() }
+        sync = Task { await coordinator.syncRace(named: "hooked") }
+        let result = await sync?.value
+        guard case .failed? = result else {
+            Issue.record("expected a failed (cancelled) sync, got \(String(describing: result))")
+            return
+        }
+        #expect(calls == 0)
+        #expect(feed.current(joined: service.joinedRaceNames, now: RW.now) == nil)
+    }
 }
 
 /// A joined running race; my upload becomes my entry.
@@ -496,8 +534,11 @@ private final class HookSteps: RaceStepSource {
     private struct Locked: Error {}
     let race: Race
     var unreadable = false
+    /// Called during the read, before it returns (to cancel the sync there).
+    var onRead: (() -> Void)?
     init(race: Race) { self.race = race }
     func stepBuckets(from start: Date, to end: Date) async throws -> [StepBucket] {
+        onRead?()
         if unreadable { throw Locked() }
         return [StepBucket(start: race.startDate, end: race.startDate.addingTimeInterval(300), count: 4_000)]
     }

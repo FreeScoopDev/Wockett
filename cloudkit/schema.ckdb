@@ -294,6 +294,22 @@ DEFINE SCHEMA
         GRANT READ TO "_world"
     );
 
+    RECORD TYPE RacePoke (
+        "___createTime" TIMESTAMP SORTABLE,
+        "___createdBy"  REFERENCE QUERYABLE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        kind            STRING,
+        raceRecordName  STRING QUERYABLE,
+        toEntryRecordName STRING QUERYABLE,
+        GRANT READ, WRITE TO Moderator,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
     RECORD TYPE SharePrivacyOffset (
         "___createTime" TIMESTAMP,
         "___createdBy"  REFERENCE,
