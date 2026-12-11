@@ -8,7 +8,9 @@ enum CommunityTerms {
     /// Terms change in a way everyone should agree to again: every user then
     /// sees the sheet once more, at their next community action. It is the
     /// "Last updated" date of the Terms it stands for.
-    static let version = "2026-10-13"
+    /// 2026-12-11 (1.22): races publish an Apple Health step total and keep it
+    /// up to date, so everyone who agreed before races is asked again.
+    static let version = "2026-12-11"
 
     static let termsURL = URL(string: "https://wockett.app/terms-of-service.html")
     static let privacyURL = URL(string: "https://wockett.app/privacy-policy.html")

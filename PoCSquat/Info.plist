@@ -23,7 +23,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Wockett reads your steps and walking distance to track your daily goal. If you connect them from the Health tab, it also reads your sleep, heart rate (resting, walking and variability), active calories, flights climbed, and walking speed, step length and symmetry to show your recovery and walking health.</string>
+	<string>Wockett reads your steps and walking distance to track your daily goal and, if you join a race, to count your steps in it, which the other racers see. If you connect them from the Health tab, it also reads your sleep, heart rate (resting, walking and variability), active calories, flights climbed, and walking speed, step length and symmetry to show your recovery and walking health.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Wockett saves your walks, runs and rides to Apple Health, including distance, duration, active calories and the route, so they count toward your Move and Exercise rings.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

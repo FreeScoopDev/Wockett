@@ -5,7 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-## [1.22] - 2026-12-10
+## [1.22] - 2026-12-11
 
 ### Added
 - Races: a step race between friends, joined only by its link. Community
@@ -123,6 +123,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   works as before.
 
 ### Changed
+- The Terms sheet shown before a first community action is shown once more
+  to everyone who agreed before 1.22, at their next community action, and
+  has a new line about races: everyone with a race's link sees your
+  community name and your steps from Apple Health, kept up to date until
+  the race ends or you leave (`CommunityTerms.version` is now 2026-12-11).
+- The Health permission text now says steps are also read to count them in
+  a race you join, where the other racers see them.
 - Tapping a race ping opens that race, also when the tap launches the app,
   so a ping always leads somewhere.
 - Creating or joining a race schedules its start and "ending soon" pings at

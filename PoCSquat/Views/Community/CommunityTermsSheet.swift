@@ -9,6 +9,7 @@ struct CommunityTermsSheet: View {
 
     private let points: [(WktSymbol, String)] = [
         (.communityFill, "What you share is public. Everyone using Wockett can see your routes, posts, challenges and challenge progress, with your community name."),
+        (.finish, "In a race, everyone with its link sees your community name and your steps from Apple Health. Your steps keep updating until the race ends or you leave."),
         (.home, "A shared route can show where you start and finish. Think before sharing one that begins at home."),
         (.blockUser, "No abusive, unlawful or private content. We may remove content, or suspend community features, without notice.")
     ]
