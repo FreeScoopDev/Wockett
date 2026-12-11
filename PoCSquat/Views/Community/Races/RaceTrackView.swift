@@ -381,7 +381,8 @@ struct RaceTrackView: View {
     }
 
     private var leaveMessage: String {
-        RaceWording.leaveMessage(race: model.race, now: model.env.now())
+        RaceWording.leaveMessage(race: model.race, now: model.env.now(),
+                                 recorded: model.race.map { model.env.history.entry(for: $0.recordName) != nil } ?? false)
     }
 
     private var deletionTitle: String {

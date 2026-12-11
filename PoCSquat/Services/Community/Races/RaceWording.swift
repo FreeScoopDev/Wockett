@@ -197,6 +197,7 @@ enum RaceWording {
         }
     }
 
+    static let leaveBeforeFinal = "The result isn't final yet, so this race won't count in your race record or badges."
     static let fallback = "Couldn't update the race. Pull down to try again."
     static let timedOut = "That's taking too long. Check your connection and try again."
     static let missing = "That race isn't available. It may have been cancelled or removed."
@@ -209,13 +210,17 @@ enum RaceWording {
 extension RaceWording {
     /// What Leave does, said before it happens: before the start the entry is
     /// removed; while racing it stays in the standings marked left; after the
-    /// end only this phone forgets the race.
-    static func leaveMessage(race: Race?, now: Date) -> String {
+    /// end only this phone forgets the race. `recorded` is whether the race
+    /// is already in this phone's race history (`RaceHistoryStore`): a race
+    /// let go before its result was final there never counts, so the message
+    /// says so.
+    static func leaveMessage(race: Race?, now: Date, recorded: Bool) -> String {
         guard let race, now >= race.startDate else {
             return "The race hasn't started, so your entry is removed. You can join again with the link while joining is open."
         }
         if now >= race.endDate {
-            return "The race is over. It goes from your list on this phone; your result stays in the race for everyone else."
+            let over = "The race is over. It goes from your list on this phone; your result stays in the race for everyone else."
+            return recorded ? over : over + " " + leaveBeforeFinal
         }
         return "You stay in the standings with the steps you have, marked as left, and your steps stop counting. The race goes on for everyone else."
     }

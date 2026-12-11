@@ -162,6 +162,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   the next sync uploaded to it. The phone now remembers the races it let go
   (`wkt_raceLetGo_v1`, cleared by Delete my community data once your race
   entries are confirmed gone).
+- Leaving a finished race before its result is in your race record (the
+  result can stay provisional for up to a day) now says so first: "The
+  result isn't final yet, so this race won't count in your race record or
+  badges." It silently never counted.
 - A podium step shows a finisher's whole time, minutes included, so two
   finishers in the same hour past the first day no longer read the same.
 - Opening a race from a link no longer leaves the Races screen redrawing
