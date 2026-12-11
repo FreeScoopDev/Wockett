@@ -233,10 +233,12 @@ final class RaceService: RaceServicing {
     /// [raceRecordName: entryRecordName] of the races this phone is in:
     /// record names only, like `ChallengeService.joinedKey`.
     static let joinedKey = "wkt_joinedRaceEntries_v1"
-    /// Record names of races left after their deadline. Such an entry is not
-    /// marked left (the result stays for everyone), so this list is what
-    /// keeps `restoreJoins` and adoption from bringing the race back. On this
-    /// phone only; the newest `letGoLimit` are kept.
+    /// [raceRecordName: its deadline] of races left after their deadline. Such
+    /// an entry is not marked left (the result stays for everyone), so this
+    /// is what keeps `restoreJoins` and adoption from bringing the race back.
+    /// It counts only once the deadline has really passed: a race let go by a
+    /// phone whose clock was ahead is taken back while it still runs. On this
+    /// phone only; the `letGoLimit` with the latest deadlines are kept.
     static let letGoKey = "wkt_raceLetGo_v1"
     static let letGoLimit = 200
 
@@ -245,6 +247,8 @@ final class RaceService: RaceServicing {
     private let moderation: CommunityModerationStore
     private let claimName: () async throws -> String
     private let defaults: UserDefaults
+    /// The clock `restoreJoins` judges let-go races by (it has no race to ask).
+    private let clock: () -> Date
 
     /// Everything but `store` is a seam for tests.
     init(store: RaceRecordStore,
@@ -253,12 +257,14 @@ final class RaceService: RaceServicing {
          claimName: @escaping () async throws -> String = { @MainActor in
              try await CommunityNameService.shared.claimedName()
          },
-         defaults: UserDefaults = .standard) {
+         defaults: UserDefaults = .standard,
+         clock: @escaping () -> Date = Date.init) {
         self.store = store
         self.suspensions = suspensions
         self.moderation = moderation
         self.claimName = claimName
         self.defaults = defaults
+        self.clock = clock
     }
 
     // MARK: Create
@@ -358,7 +364,7 @@ final class RaceService: RaceServicing {
     func leave(_ race: Race, now: Date) async throws {
         if now >= race.endDate {
             // The race is over: the record stays as it is; only this phone lets go.
-            rememberLetGo(raceRecordName: race.recordName)
+            rememberLetGo(race)
             forgetJoin(raceRecordName: race.recordName)
             return
         }
@@ -379,7 +385,7 @@ final class RaceService: RaceServicing {
         // Let go after the deadline stays let go. Before the deadline the list
         // cannot be right (a wrong clock at the time of leaving), so the
         // running race is taken back as after a reinstall.
-        if now >= race.endDate, letGo.contains(race.recordName) { return nil }
+        if now >= race.endDate, letGo[race.recordName] != nil { return nil }
         let mine = try await readEntries(for: race, now: now)
             .filter { moderation.isMine($0.author) && !$0.hasLeft }
         guard let adopted = RaceRoster.racers(mine).first else { return nil }
@@ -401,8 +407,11 @@ final class RaceService: RaceServicing {
             newest[raceName] = (record.recordID.recordName, synced)
         }
         var joined = joinedEntries
-        let letGo = Set(letGo)
-        for (raceName, found) in newest where joined[raceName] == nil && !letGo.contains(raceName) {
+        let letGo = letGo
+        let now = clock()
+        for (raceName, found) in newest where joined[raceName] == nil {
+            // Let go, and its deadline has passed: it stays gone.
+            if let deadline = letGo[raceName], now >= deadline { continue }
             joined[raceName] = found.entryName
         }
         defaults.set(joined, forKey: Self.joinedKey)
@@ -438,11 +447,18 @@ final class RaceService: RaceServicing {
         defaults.set(joined, forKey: Self.joinedKey)
     }
 
-    private var letGo: [String] { defaults.stringArray(forKey: Self.letGoKey) ?? [] }
+    private var letGo: [String: Date] {
+        defaults.dictionary(forKey: Self.letGoKey) as? [String: Date] ?? [:]
+    }
 
-    private func rememberLetGo(raceRecordName: String) {
-        let kept = (letGo.filter { $0 != raceRecordName } + [raceRecordName]).suffix(Self.letGoLimit)
-        defaults.set(Array(kept), forKey: Self.letGoKey)
+    private func rememberLetGo(_ race: Race) {
+        var all = letGo
+        all[race.recordName] = race.endDate
+        if all.count > Self.letGoLimit {
+            let newest = all.sorted { ($0.value, $0.key) > ($1.value, $1.key) }.prefix(Self.letGoLimit)
+            all = Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })
+        }
+        defaults.set(all, forKey: Self.letGoKey)
     }
 
     func forgetJoin(raceRecordName: String) {

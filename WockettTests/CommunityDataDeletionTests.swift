@@ -357,16 +357,16 @@ struct CommunityDataDeletionTests {
     @Test("The let-go list is cleared when race entries are gone, and kept when their lookup failed")
     func letGoList() async {
         let cleared = defaults()
-        cleared.set(["r9"], forKey: RaceService.letGoKey)
+        cleared.set(["r9": Date()], forKey: RaceService.letGoKey)
         _ = await runner(FakeStore(), cleared).run()
         #expect(cleared.object(forKey: RaceService.letGoKey) == nil)
 
         let kept = defaults()
-        kept.set(["r9"], forKey: RaceService.letGoKey)
+        kept.set(["r9": Date()], forKey: RaceService.letGoKey)
         let store = FakeStore()
         store.queryErrors["RaceEntry"] = CKError(.invalidArguments)
         _ = await runner(store, kept).run()
-        #expect(kept.stringArray(forKey: RaceService.letGoKey) == ["r9"])
+        #expect(kept.dictionary(forKey: RaceService.letGoKey)?.keys.sorted() == ["r9"])
     }
 
     @Test("Race entries found by creator are deleted and the joined races forgotten")

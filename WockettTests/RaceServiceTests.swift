@@ -34,7 +34,7 @@ struct RaceServiceTests {
     /// `account` is who this phone is signed in as; `suspended` lists accounts
     /// a moderator suspended.
     private func harness(account: String = "_me", suspended: [String] = [],
-                         store: InMemoryRaceRecordStore? = nil) -> Harness {
+                         store: InMemoryRaceRecordStore? = nil, clock: Date = .distantFuture) -> Harness {
         let defaults = Self.freshDefaults()
         let moderation = CommunityModerationStore(defaults: defaults, myAccount: { account },
                                                   notifications: NotificationCenter(), now: { self.now })
@@ -46,7 +46,7 @@ struct RaceServiceTests {
                                                   refreshAccount: {}, termsDefaults: terms)
         let store = store ?? InMemoryRaceRecordStore(account: account)
         let service = RaceService(store: store, suspensions: suspensionService, moderation: moderation,
-                                  claimName: { "BraveOtter42" }, defaults: defaults)
+                                  claimName: { "BraveOtter42" }, defaults: defaults, clock: { clock })
         return Harness(service: service, store: store, moderation: moderation, defaults: defaults)
     }
 
@@ -328,10 +328,14 @@ struct RaceServiceTests {
     /// Left with a clock that was ahead: while the race is really still
     /// running, the next update takes the entry back.
     @Test func aRaceLetGoByAWrongClockIsTakenBackWhileRunning() async throws {
-        let h = harness()
+        let h = harness(clock: now)   // the clock is right again
         let race = try othersRace(in: h.store, startIn: -hour)
         _ = try await h.service.join(race, emoji: "🦊", now: now)
         try await h.service.leave(race, now: race.endDate.addingTimeInterval(hour))
+        // What the app does: the Races list restores, then syncs what is joined.
+        try await h.service.restoreJoins()
+        #expect(h.service.joinedRaceNames == [race.recordName])
+        h.service.forgetJoin(raceRecordName: race.recordName)
         let updated = try await h.service.updateMyEntry(in: race, steps: 4_000, finishedAt: nil,
                                                         syncedAt: now, now: now)
         #expect(updated?.steps == 4_000)
