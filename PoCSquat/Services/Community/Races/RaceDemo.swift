@@ -74,6 +74,7 @@ enum RaceDemo {
                                   claimName: { myName }, defaults: defaults)
         let labels = RaceLabelStore(defaults: defaults)
         labels.setLabel("Sam from work", for: "_demo_b")
+        RaceDemoRewards.seed(defaults: defaults, now: now)
         let steps = RaceDemoFinish.Steps(base: FixedSteps(byStart: seed(store: store, defaults: defaults, now: now)),
                                          spreads: RaceDemoFinish.spreads(now: now))
         let coordinator = RaceSyncCoordinator(

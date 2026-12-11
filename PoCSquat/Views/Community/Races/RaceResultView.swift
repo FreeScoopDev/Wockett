@@ -337,6 +337,7 @@ struct RaceResultView: View {
                 if let label = racer.label {
                     Text(label).font(.wktLabel).foregroundColor(.earthGreen)
                 }
+                RaceRecordLine(line: model.recordLines[racer.id])
                 Text(RaceResultWording.racerDetail(racer))
                     .font(.wktLabel.monospacedDigit())
                     .foregroundColor(.earthMuted)
@@ -353,6 +354,7 @@ struct RaceResultView: View {
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(RaceResultWording.spoken(racer, tied: tied))
+        .accessibilityValue(model.recordLines[racer.id].map { "Your record: \($0)" } ?? "")
         .accessibilityIdentifier("race.result.row")
     }
 

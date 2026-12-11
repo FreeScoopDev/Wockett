@@ -378,7 +378,7 @@ struct CommunityDataDeletionTests {
         #expect(d.object(forKey: RaceFinishMemory.rematchKey) == nil)
         #expect(!memory.hasCelebrated("r1") && memory.rematch(of: "r1") == nil)
         #expect(RaceLabelStore(defaults: d).label(for: "_ann") == nil)
-        #expect(CommunityDataDeletion.confirmMessage.contains("Race labels and finishes kept on this iPhone go too."))
+        #expect(CommunityDataDeletion.confirmMessage.contains("Race labels and finishes kept on this iPhone are deleted."))
     }
 
     @Test("RaceDeletion.plan: an entry of unknown account, or a racer who left, counts as someone else's")
@@ -407,5 +407,36 @@ struct CommunityDataDeletionTests {
                 "a racer who left keeps their result in the standings")
         #expect(RaceDeletion.plan(race: race, entries: [mine, try entry("e-unknown", creator: nil)],
                                   isMine: isMine, now: start.addingTimeInterval(-60)) == .cancel)
+    }
+
+    /// Races R5: the run itself (not just `RacePhoneData`) clears the race
+    /// history, and the coordinator's `forgetAll()` still finds the race's
+    /// scheduled pings to cancel: the history clear never wipes its memory.
+    @Test("Deleting community data clears the race history and still cancels scheduled race pings")
+    func clearsRaceHistoryAndCancelsRacePings() async throws {
+        let d = defaults()
+        let center = FakeNotificationCenter(status: .provisional)
+        let coordinator = raceCoordinator(d, center: center)
+        let race = try #require(Race(record: raceRecord("joinedR5"), creator: CKRecord.ID(recordName: "_me")))
+        await coordinator.didJoin(race)
+        coordinator.settings.setMuted(true, raceRecordName: "joinedR5")
+        let start = NotificationKind.race(.start, "joinedR5").identifier
+        #expect(center.added.contains { $0.identifier == start })
+        let history = RaceHistoryStore(defaults: d)
+        history.replaceAll([RaceHistoryEntry(raceRecordName: "past", title: "Race", emoji: "🏁", targetSteps: 20_000,
+                                             endedAt: Date(), myPlace: 1, racerCount: 2, opponents: [],
+                                             marginSteps: nil, marginTime: nil, trailedByAFifth: false)])
+        d.set(["joinedR5"], forKey: RaceHistoryStore.trailedKey)
+        let mark = center.removedPending.count
+
+        var run = runner(FakeStore(), d)
+        run.raceSync = coordinator
+        _ = await run.run()
+
+        let removed = center.removedPending.dropFirst(mark).flatMap { $0 }
+        #expect(removed.contains(start), "the scheduled ping is cancelled")
+        #expect(coordinator.memory.records.isEmpty && !coordinator.isMuted(raceRecordName: "joinedR5"))
+        #expect(history.entries.isEmpty && d.object(forKey: RaceHistoryStore.key) == nil)
+        #expect(d.object(forKey: RaceHistoryStore.trailedKey) == nil)
     }
 }

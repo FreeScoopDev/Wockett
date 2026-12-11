@@ -261,6 +261,7 @@ struct RaceTrackView: View {
                 if let label {
                     Text(label).font(.wktLabel).foregroundColor(.earthGreen)
                 }
+                RaceRecordLine(line: model.recordLines[row.id])
                 Text(detailLine(row, now: now))
                     .font(.wktLabel.monospacedDigit())
                     .foregroundColor(.earthMuted)
