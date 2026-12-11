@@ -142,9 +142,17 @@ struct RacePresentationTests {
         let upcoming = try race(startIn: hour)
         let running = try race(startIn: -hour)
         let ended = try race(startIn: -4 * 86_400)
-        #expect(RaceWording.leaveMessage(race: upcoming, now: now).contains("entry is removed"))
-        #expect(RaceWording.leaveMessage(race: running, now: now).contains("marked as left"))
-        #expect(RaceWording.leaveMessage(race: ended, now: now).contains("from your list on this phone"))
+        #expect(RaceWording.leaveMessage(race: upcoming, now: now, settled: false).contains("entry is removed"))
+        #expect(RaceWording.leaveMessage(race: running, now: now, settled: false).contains("marked as left"))
+        let final = RaceWording.leaveMessage(race: ended, now: now, settled: true)
+        #expect(final.contains("from your list on this phone"))
+        #expect(!final.contains(RaceWording.leaveBeforeFinal))
+        // Result still provisional: leaving now loses it for the record and badges.
+        let early = RaceWording.leaveMessage(race: ended, now: now, settled: false)
+        #expect(early.hasSuffix("for everyone else. " + RaceWording.leaveBeforeFinal))
+        // The warning is only for a race that is over.
+        #expect(!RaceWording.leaveMessage(race: upcoming, now: now, settled: false).contains(RaceWording.leaveBeforeFinal))
+        #expect(!RaceWording.leaveMessage(race: running, now: now, settled: false).contains(RaceWording.leaveBeforeFinal))
     }
 
     @Test func syncedSaysHowLongAgo() {

@@ -172,6 +172,16 @@ final class RaceTrackModel {
     var isCreator: Bool { race.map(env.isMyRace) ?? false }
     var isJoined: Bool { env.service.joinedRaceNames.contains(recordName) }
     var standings: RaceStandings? { snapshot?.standings }
+
+    /// What Leave will do, for its confirmation. It warns that the race won't
+    /// count only while the result is still provisional: not once the
+    /// standings are final (which covers "nobody joined", never recorded) or
+    /// the race is in this phone's race history.
+    var leaveMessage: String {
+        let recorded = race.map { env.history.entry(for: $0.recordName) != nil } ?? false
+        return RaceWording.leaveMessage(race: race, now: env.now(),
+                                        settled: recorded || standings?.isFinal == true)
+    }
     var phase: RacePhase? { snapshot?.standings.phase }
 
     /// Joining is open (share is offered to every racer while it is).

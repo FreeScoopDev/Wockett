@@ -195,7 +195,9 @@ protocol RaceServicing: AnyObject {
     /// Before the start: deletes this account's entry. From the start on:
     /// marks it left (`leftAt` = `now`); it stays in the race with what it
     /// had and is no longer synced. After the deadline the record is not
-    /// touched. In every case this phone forgets the race.
+    /// touched, and this phone remembers it let the race go, so neither
+    /// `restoreJoins` nor a later sync takes it back. In every case this
+    /// phone forgets the race.
     func leave(_ race: Race, now: Date) async throws
     /// Record names of the races this phone joined or created (and has not
     /// left). After a reinstall or on a second phone, `restoreJoins` refills it.
@@ -231,12 +233,22 @@ final class RaceService: RaceServicing {
     /// [raceRecordName: entryRecordName] of the races this phone is in:
     /// record names only, like `ChallengeService.joinedKey`.
     static let joinedKey = "wkt_joinedRaceEntries_v1"
+    /// [raceRecordName: its deadline] of races left after their deadline. Such
+    /// an entry is not marked left (the result stays for everyone), so this
+    /// is what keeps `restoreJoins` and adoption from bringing the race back.
+    /// It counts only once the deadline has really passed: a race let go by a
+    /// phone whose clock was ahead is taken back while it still runs. On this
+    /// phone only; the `letGoLimit` with the latest deadlines are kept.
+    static let letGoKey = "wkt_raceLetGo_v1"
+    static let letGoLimit = 200
 
     private let store: RaceRecordStore
     private let suspensions: SuspensionService
     private let moderation: CommunityModerationStore
     private let claimName: () async throws -> String
     private let defaults: UserDefaults
+    /// The clock `restoreJoins` judges let-go races by (it has no race to ask).
+    private let clock: () -> Date
 
     /// Everything but `store` is a seam for tests.
     init(store: RaceRecordStore,
@@ -245,12 +257,14 @@ final class RaceService: RaceServicing {
          claimName: @escaping () async throws -> String = { @MainActor in
              try await CommunityNameService.shared.claimedName()
          },
-         defaults: UserDefaults = .standard) {
+         defaults: UserDefaults = .standard,
+         clock: @escaping () -> Date = Date.init) {
         self.store = store
         self.suspensions = suspensions
         self.moderation = moderation
         self.claimName = claimName
         self.defaults = defaults
+        self.clock = clock
     }
 
     // MARK: Create
@@ -350,6 +364,7 @@ final class RaceService: RaceServicing {
     func leave(_ race: Race, now: Date) async throws {
         if now >= race.endDate {
             // The race is over: the record stays as it is; only this phone lets go.
+            rememberLetGo(race)
             forgetJoin(raceRecordName: race.recordName)
             return
         }
@@ -367,6 +382,10 @@ final class RaceService: RaceServicing {
     /// (a reinstall, or a second phone). Nil when the account has none.
     private func myEntryName(in race: Race, now: Date) async throws -> String? {
         if let remembered = joinedEntries[race.recordName] { return remembered }
+        // Let go after the deadline stays let go. Before the deadline the list
+        // cannot be right (a wrong clock at the time of leaving), so the
+        // running race is taken back as after a reinstall.
+        if now >= race.endDate, letGo[race.recordName] != nil { return nil }
         let mine = try await readEntries(for: race, now: now)
             .filter { moderation.isMine($0.author) && !$0.hasLeft }
         guard let adopted = RaceRoster.racers(mine).first else { return nil }
@@ -388,7 +407,11 @@ final class RaceService: RaceServicing {
             newest[raceName] = (record.recordID.recordName, synced)
         }
         var joined = joinedEntries
+        let letGo = letGo
+        let now = clock()
         for (raceName, found) in newest where joined[raceName] == nil {
+            // Let go, and its deadline has passed: it stays gone.
+            if let deadline = letGo[raceName], now >= deadline { continue }
             joined[raceName] = found.entryName
         }
         defaults.set(joined, forKey: Self.joinedKey)
@@ -422,6 +445,20 @@ final class RaceService: RaceServicing {
         var joined = joinedEntries
         joined[raceRecordName] = entryRecordName
         defaults.set(joined, forKey: Self.joinedKey)
+    }
+
+    private var letGo: [String: Date] {
+        defaults.dictionary(forKey: Self.letGoKey) as? [String: Date] ?? [:]
+    }
+
+    private func rememberLetGo(_ race: Race) {
+        var all = letGo
+        all[race.recordName] = race.endDate
+        if all.count > Self.letGoLimit {
+            let newest = all.sorted { ($0.value, $0.key) > ($1.value, $1.key) }.prefix(Self.letGoLimit)
+            all = Dictionary(uniqueKeysWithValues: newest.map { ($0.key, $0.value) })
+        }
+        defaults.set(all, forKey: Self.letGoKey)
     }
 
     func forgetJoin(raceRecordName: String) {
@@ -461,6 +498,12 @@ final class RaceService: RaceServicing {
     /// The entry record names remembered in `defaults`.
     static func rememberedEntryNames(in defaults: UserDefaults) -> [String] {
         ((defaults.dictionary(forKey: joinedKey) as? [String: String]) ?? [:]).values.sorted()
+    }
+
+    /// Forgets which races were left after their deadline (Delete my
+    /// community data: nothing about races stays on the phone).
+    static func forgetLetGo(in defaults: UserDefaults) {
+        defaults.removeObject(forKey: letGoKey)
     }
 
     /// Forgets the races whose remembered entry is one of `entryRecordNames`.

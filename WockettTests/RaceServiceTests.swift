@@ -34,7 +34,7 @@ struct RaceServiceTests {
     /// `account` is who this phone is signed in as; `suspended` lists accounts
     /// a moderator suspended.
     private func harness(account: String = "_me", suspended: [String] = [],
-                         store: InMemoryRaceRecordStore? = nil) -> Harness {
+                         store: InMemoryRaceRecordStore? = nil, clock: Date = .distantFuture) -> Harness {
         let defaults = Self.freshDefaults()
         let moderation = CommunityModerationStore(defaults: defaults, myAccount: { account },
                                                   notifications: NotificationCenter(), now: { self.now })
@@ -46,7 +46,7 @@ struct RaceServiceTests {
                                                   refreshAccount: {}, termsDefaults: terms)
         let store = store ?? InMemoryRaceRecordStore(account: account)
         let service = RaceService(store: store, suspensions: suspensionService, moderation: moderation,
-                                  claimName: { "BraveOtter42" }, defaults: defaults)
+                                  claimName: { "BraveOtter42" }, defaults: defaults, clock: { clock })
         return Harness(service: service, store: store, moderation: moderation, defaults: defaults)
     }
 
@@ -300,6 +300,59 @@ struct RaceServiceTests {
         #expect(h.service.joinedRaceNames.isEmpty)
         let record = try #require(try await h.store.fetch(recordName: mine.id.recordName))
         #expect(record.record["leftAt"] == nil)
+    }
+
+    /// A race left after its deadline stays gone: the entry is not marked left,
+    /// so without the let-go list `restoreJoins` (once per launch) brought it
+    /// back, and the next sync adopted and uploaded it again.
+    @Test func aRaceLeftAfterTheDeadlineDoesNotComeBack() async throws {
+        let h = harness()
+        let race = try othersRace(in: h.store, startIn: -hour)
+        let mine = try await h.service.join(race, emoji: "🦊", now: now)
+        let later = race.endDate.addingTimeInterval(2 * hour)
+        try await h.service.leave(race, now: later)
+        try await h.service.restoreJoins()
+        #expect(h.service.joinedRaceNames.isEmpty)
+        let updated = try await h.service.updateMyEntry(in: race, steps: 9_000, finishedAt: nil,
+                                                        syncedAt: later, now: later)
+        #expect(updated == nil)
+        #expect(h.service.joinedRaceNames.isEmpty)
+        let record = try #require(try await h.store.fetch(recordName: mine.id.recordName))
+        #expect(record.record["steps"] as? Int == 0)
+        // Data deletion's cleanup forgets the list with everything else.
+        RaceService.forgetLetGo(in: h.defaults)
+        try await h.service.restoreJoins()
+        #expect(h.service.joinedRaceNames == [race.recordName])
+    }
+
+    /// Left with a clock that was ahead: while the race is really still
+    /// running, the next update takes the entry back.
+    @Test func aRaceLetGoByAWrongClockIsTakenBackWhileRunning() async throws {
+        let h = harness(clock: now)   // the clock is right again
+        let race = try othersRace(in: h.store, startIn: -hour)
+        _ = try await h.service.join(race, emoji: "🦊", now: now)
+        try await h.service.leave(race, now: race.endDate.addingTimeInterval(hour))
+        // What the app does: the Races list restores, then syncs what is joined.
+        try await h.service.restoreJoins()
+        #expect(h.service.joinedRaceNames == [race.recordName])
+        h.service.forgetJoin(raceRecordName: race.recordName)
+        let updated = try await h.service.updateMyEntry(in: race, steps: 4_000, finishedAt: nil,
+                                                        syncedAt: now, now: now)
+        #expect(updated?.steps == 4_000)
+        #expect(h.service.joinedRaceNames == [race.recordName])
+    }
+
+    /// Other races of mine still come back after one was let go.
+    @Test func restoreKeepsRacesNotLetGo() async throws {
+        let h = harness()
+        let ended = try othersRace(in: h.store, startIn: -hour)
+        _ = try await h.service.join(ended, emoji: "🦊", now: now)
+        let running = try othersRace(in: h.store, startIn: -hour)
+        _ = try await h.service.join(running, emoji: "🦊", now: now)
+        try await h.service.leave(ended, now: ended.endDate.addingTimeInterval(hour))
+        h.service.forgetJoin(raceRecordName: running.recordName)   // as after a reinstall
+        try await h.service.restoreJoins()
+        #expect(h.service.joinedRaceNames == [running.recordName])
     }
 
     /// The remembered entry was left on another phone: no write, forgotten.

@@ -116,6 +116,9 @@ struct RacePokePicker: View {
     @State private var sending: RacePokeKind?
     @State private var sent: RacePokeKind?
     @State private var failure: String?
+    /// Holds a poke until the Terms are agreed to (CommunityTermsGate): sending
+    /// one checks the Terms, and without the gate that showed only as an error.
+    @State private var termsGate = CommunityTermsGate()
     /// The emoji grow with the text size.
     @ScaledMetric(relativeTo: .title3) private var racerEmojiSize: CGFloat = 26
     @ScaledMetric(relativeTo: .title3) private var racerCircle: CGFloat = 48
@@ -179,13 +182,14 @@ struct RacePokePicker: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .communityTermsSheet($termsGate)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("race.poke.picker")
     }
 
     private func option(_ kind: RacePokeKind) -> some View {
         Button {
-            Task { await send(kind) }
+            termsGate.perform { Task { await send(kind) } }
         } label: {
             HStack(spacing: 14) {
                 Text(kind.emoji)

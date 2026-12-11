@@ -34,6 +34,12 @@ struct CommunityTermsTests {
         #expect(CommunityTerms.needsAgreement(acceptedVersion: "2026-10-13", current: "2027-01-05"))
     }
 
+    @Test("Agreed before races (1.22): asked again under the current version")
+    func agreedBeforeRaces() {
+        #expect(CommunityTerms.needsAgreement(acceptedVersion: "2026-10-13"))
+        #expect(CommunityTerms.version == "2026-12-11")
+    }
+
     // MARK: The held action
 
     @Test("Not agreed: the action is held, not run, and the sheet shows")
