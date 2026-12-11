@@ -87,6 +87,8 @@ final class RaceSyncCoordinator {
     private let notifications: NotificationService
     let settings: RaceNotificationSettings
     let memory: RaceSyncMemory
+    /// Races (slice R5): where a race goes into this phone's history once final.
+    let history: RaceHistoryStore
     /// A racer's private label on this phone, by account (`RaceLabelStore`
     /// in the app, the same store the screens write).
     var labelFor: (String) -> String?
@@ -128,6 +130,7 @@ final class RaceSyncCoordinator {
         self.notifications = notifications
         self.settings = RaceNotificationSettings(defaults: defaults)
         self.memory = RaceSyncMemory(defaults: defaults)
+        self.history = RaceHistoryStore(defaults: defaults)
         self.labelFor = labelFor
         self.clock = clock
     }
@@ -401,6 +404,9 @@ final class RaceSyncCoordinator {
                         now: Date) async {
         let name = result.race.recordName
         guard isCurrent(name, token) else { return }
+        // Races (slice R5): the one place a race goes into this phone's
+        // history, once final. Looked-at (quiet) syncs too: history is not a ping.
+        history.observe(race: result.race, standings: result.standings, myStepsRead: myStepsRead)
         let quiet = isLookedAt(raceRecordName: name)
         let stored = memory.record(name)
         var current = RaceSnapshot(result.standings)

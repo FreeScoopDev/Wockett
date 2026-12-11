@@ -208,6 +208,10 @@ enum BadgeRemaining {
         case .walkNotesAdded: return toGo(count, "walk with notes", "walks with notes")
         case .manualEntries: return toGo(count, "past walk", "past walks")
         case .wockettsGiven, .wockettsReceived: return toGo(count, "Wockett", "Wocketts")
+        case .race(.finished): return toGo(count, "race", "races")
+        case .race(.wins): return toGo(count, "win", "wins")
+        case .race(.podiums): return toGo(count, "podium finish", "podium finishes")
+        case .race: return nil
         case .earlyBird, .nightOwl, .crossTrainDay, .multiPetWalk,
              .customRouteCreated, .customRouteShared, .challengeShared:
             return nil

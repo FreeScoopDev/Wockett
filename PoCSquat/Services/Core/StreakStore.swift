@@ -31,6 +31,8 @@ enum WalkBadgeType: Equatable {
     case wockettsReceived(n: Int)
     // Social
     case challengeShared
+    // Races (from this phone's race history, `RaceBadges.swift`)
+    case race(RaceBadgeRule)
 }
 
 // MARK: - Badge Model
@@ -55,7 +57,7 @@ struct WalkBadge: Identifiable {
         case .nightOwl:
             return sessions.contains { Calendar.current.component(.hour, from: $0.date) >= 20 }
         case .badgeCount(let n):
-            let others = walkBadges.filter { $0.id != id }
+            let others = walkBadges.filter { $0.id != id && !$0.isRaceBadge }
             return others.filter { $0.isEarned(sessions: sessions, currentStreak: currentStreak, defaults: defaults) }.count >= n
         case .rideKm(let km):
             return totalRideKm(from: sessions) >= km
@@ -87,6 +89,8 @@ struct WalkBadge: Identifiable {
             return defaults.integer(forKey: "wkt_wocketts_received") >= n
         case .challengeShared:
             return defaults.bool(forKey: "wkt_challengeShared")
+        case .race(let rule):
+            return rule.isEarned(RaceHistoryStore.forBadges(defaults).entries)
         }
     }
 
@@ -113,7 +117,7 @@ struct WalkBadge: Identifiable {
              .customRouteCreated, .customRouteShared, .challengeShared:
             return nil
         case .badgeCount(let n):
-            let others = walkBadges.filter { $0.id != id }
+            let others = walkBadges.filter { $0.id != id && !$0.isRaceBadge }
             let count = others.filter { $0.isEarned(sessions: sessions, currentStreak: currentStreak, defaults: defaults) }.count
             return (Double(count), Double(n))
         case .rideKm(let km):
@@ -136,6 +140,8 @@ struct WalkBadge: Identifiable {
             return (Double(StreakStore.wockettsGiven(defaults: defaults)), Double(n))
         case .wockettsReceived(let n):
             return (Double(defaults.integer(forKey: "wkt_wocketts_received")), Double(n))
+        case .race(let rule):
+            return rule.amount(RaceHistoryStore.forBadges(defaults).entries)
         }
     }
 
@@ -231,7 +237,7 @@ let walkBadges: [WalkBadge] = [
     WalkBadge(id: "firstwockett", name: "Wockett Giver", description: "Give a Wockett to a community route", emoji: "🎁",  type: .wockettsGiven(n: 1)),
     // Social
     WalkBadge(id: "challengeaccepted", name: "Challenge Accepted", description: "Challenge a friend to beat your streak", emoji: "🤝", type: .challengeShared),
-]
+] + raceBadges
 
 // MARK: - Streak Store
 

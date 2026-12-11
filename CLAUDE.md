@@ -409,6 +409,39 @@ way unless there's a strong reason; adding the first one is a real decision.
   `race.result.root`, `.title`, `.status`, `.podium`, `.row`, `.card`,
   `.share`, `.rematch`, `.rematchOpen`, `race.celebration` (with `.result`
   and `.close`) and `races.place`.
+  R5 (2026-12-10) adds rewards, all counted from **`RaceHistoryStore`**
+  (`RaceHistory.swift`; UserDefaults `wkt_raceHistory_v1`, on the sync
+  coordinator's defaults, `.standard` in the app, never uploaded; every race
+  screen reads it through `RaceEnvironment.history`, which is
+  `coordinator.history`, never a store of its own, and the badges, outside a
+  race environment, read the standard store as the shared coordinator
+  does, via `RaceHistoryStore.forBadges`): one `RaceHistoryEntry` per race, written once
+  by `observe` when `RaceStandings.isFinal` turns true (never provisional,
+  never "nobody joined"), and kept when the race record is gone. The one
+  caller is `RaceSyncCoordinator.record` (every sync, the screens' through
+  `syncRace`, quiet ones too), for a sync that is still current. "Trailed by a
+  fifth of the target" is noted (`wkt_raceTrailed_v1`) only at a running
+  sync that read my own steps. `RaceBadges.swift`: `WalkBadgeType.race(
+  RaceBadgeRule)`, the `raceBadges` group (ids `firstrace`, `firstwin`,
+  `hattrick`, `tenwins`, `podium5`, `photofinish`, `comeback`,
+  `fullhouse`) appended to `walkBadges`; Badge Hunter does not count them
+  (`isRaceBadge`). `RaceRivals.swift`: `RaceHeadToHead` (who placed higher,
+  ties for neither), `RaceRivals` (keyed by account; hidden then or now is
+  "Hidden racer", no label) and `RaceWinStreak` (by end date; a loss or a
+  tie for 1st breaks it). Views: `RaceRivalsView.swift`
+  (`RaceRewardsSection` on the Races screen, `RaceRecordLine` under a racer
+  on the standings and the result). The You card keeps its four stats;
+  races won are on the Races screen only. Delete my community data calls
+  `RacePhoneData.clear` (history and trailed list only) and the
+  coordinator's `forgetAll()` (pings, standings, mutes); never clear
+  `RaceSyncMemory` directly, or scheduled pings can't be found to cancel.
+  A left race is never recorded; a podium counts only with 4+ racers
+  (`RaceHistory.podiumMinRacers`); history capped at the newest 500, and an
+  unreadable stored history is never overwritten. Seed:
+  `RaceDemoRewards.swift` (seven past races; the badges read the seed's
+  defaults under `-WKTRaceDemo` via `RaceHistoryStore.forBadges`).
+  Identifiers: `races.record`, `races.streak`, `races.rivals`,
+  `races.rival`, `race.record`.
   **The hub pushes the Races screen through `RacesListDestination`**
   (Equatable). A plain `RacesListView` there made a race link loop: the
   Races screen pushes the race during its own push, the stack re-runs the
