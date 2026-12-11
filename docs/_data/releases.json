@@ -14,6 +14,17 @@
   ],
   "releases": [
     {
+      "version": "1.21",
+      "date": "2026-12-11",
+      "headline": "Your year in review",
+      "items": [
+        "[Year in review](help.html#make-a-year-in-review): your year so far, last year or any month on one card, with your distance, activities, active days, longest streak, longest outing and your pets. Share it as a picture. Find it in Health, under Insights.",
+        "Settings → Support now has a Help link that opens the help page.",
+        "A few words in the app now use American spelling, to match this site.",
+        "Apple Watch: the summary shows after you finish from your wrist, and the watch tells you when your iPhone doesn't answer."
+      ]
+    },
+    {
       "version": "1.20",
       "date": "2026-11-25",
       "headline": "Small improvements and fixes",

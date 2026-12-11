@@ -209,6 +209,28 @@
       ]
     },
     {
+      "id": "health",
+      "toc": "Health and trends",
+      "title": "Health and trends",
+      "lead": "See how your walking adds up over a week, a month or a year.",
+      "articles": [
+        {
+          "id": "make-a-year-in-review",
+          "title": "Make a Year in review",
+          "since": "1.21",
+          "sub": "See your year, or one month, on a single card and share it as a picture.",
+          "steps": [
+            "Open the **Health** tab and tap **Insights**.",
+            "Tap **Year in review**. It opens on this year so far. In January it opens on the year just finished, if you recorded anything in it.",
+            "If last year has activities, pick the year at the top. Tap a month to see just that month, or **Whole year** to go back. Only months with activities are listed.",
+            "The card shows your distance and how many activities it covers, with **Active days**, **Longest streak**, **Longest outing** and **Active time**, and up to three pets with how far each went.",
+            "Tap **Share** to send the card as a picture. From the share sheet you can also save it to Photos."
+          ],
+          "note": "The card is built on your phone from the walks, runs, hikes, rides and indoor walks recorded in Wockett. It has no map, place or time of day on it, and nothing is uploaded. Rides count toward the distance."
+        }
+      ]
+    },
+    {
       "id": "apple-watch",
       "toc": "Apple Watch",
       "title": "Using Wockett on Apple Watch",
@@ -338,6 +360,16 @@
       "toc": "What's new",
       "title": "What's new",
       "releases": [
+        {
+          "id": "version-1-21",
+          "version": "1.21",
+          "items": [
+            "[Year in review](#make-a-year-in-review): your year so far, last year or any month on one card, with your distance, activities, active days, longest streak, longest outing and your pets. Share it as a picture. Find it in Health, under Insights.",
+            "Settings → Support now has a Help link that opens this page.",
+            "A few words in the app now use American spelling, to match this site.",
+            "Apple Watch: the summary shows after you finish from your wrist, and the watch tells you when your iPhone doesn't answer."
+          ]
+        },
         {
           "id": "version-1-20",
           "version": "1.20",
