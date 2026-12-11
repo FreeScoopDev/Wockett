@@ -128,6 +128,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   has a new line about races: everyone with a race's link sees your
   community name and your steps from Apple Health, kept up to date until
   the race ends or you leave (`CommunityTerms.version` is now 2026-12-11).
+  Sending a poke now brings up that sheet too when the Terms are not agreed
+  to; it showed only an error line with no way to agree.
 - The Health permission text now says steps are also read to count them in
   a race you join, where the other racers see them.
 - Tapping a race ping opens that race, also when the tap launches the app,
@@ -146,6 +148,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   Save Image covers a race result card. The policy has to say what the app
   publishes before the version that publishes it ships. (Added at the release
   cut: #359 changed the policy without a `changelog.d/` entry.)
+- The privacy policy and the Terms of Service then say it in full (#361): an
+  Apple Health step total kept up to date after you join, what a race, a
+  race entry and a poke hold, the race link page, what leaving and Delete my
+  community data do, the race summary sent to the watch, race notifications
+  and the race data kept on the phone. The Terms count races, race entries
+  and pokes as Community Content. Both pages are dated December 11, 2026.
 
 ### Fixed
 - A podium step shows a finisher's whole time, minutes included, so two
