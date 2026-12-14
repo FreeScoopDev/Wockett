@@ -14,6 +14,19 @@
   ],
   "releases": [
     {
+      "version": "1.22",
+      "date": "2026-12-31",
+      "headline": "Race your friends",
+      "items": [
+        "__Races__: race your friends on steps. Start one from a preset or set your own target, send the link, and the first to the target wins.",
+        "Follow a race on its course, with every racer's emoji, the standings and your place, and get a notification when it starts, when someone passes you and when it ends.",
+        "At the finish: a podium, the full order, a share card of your own result and a one-tap rematch.",
+        "Pokes: nudge another racer with one of three short messages.",
+        "Eight Races badges, your record against each racer you've met, and your win streak.",
+        "Apple Watch: a Race complication and a Race row show your place and steps as your iPhone last synced them."
+      ]
+    },
+    {
       "version": "1.21",
       "date": "2026-12-11",
       "headline": "Your year in review",
