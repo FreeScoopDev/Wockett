@@ -139,7 +139,7 @@ GitHub's `xcode-27` runner (`macos-26` until 2026-11-25) for every pull request 
 each through the shared toolkit's `bin/test.sh` (checked out at a pinned
 commit), so CI and a local `scripts/test.sh` judge a run by the same three
 signals. The runner image ships Xcode 27.2 (27B52), the build Xcode Cloud
-pins, and each job selects it explicitly. GitHub calls the `xcode-27` image a
+is meant to pin (it has not been switched yet, see Xcode Cloud below), and each job selects it explicitly. GitHub calls the `xcode-27` image a
 preview; if it misbehaves, `macos-26` with Xcode 26.6 is the way back until
 April 2027, when Apple stops accepting uploads built without the iOS 27 SDK
 (ITMS-90725, first seen on another upload 2026-11-25).
@@ -207,7 +207,8 @@ proven itself, add `UI smoke tests (iOS)` to `requiredChecks` and re-apply.
 **What the UI job does not check.** The job sets `WOCKETT_CI=1`
 (`TEST_RUNNER_WOCKETT_CI` in `tests.yml`), and these tests react to it or to
 the runner's lack of outside services. All of them run on a local
-`scripts/test.sh` and on Xcode Cloud's daily run, where `WOCKETT_CI` is not set.
+`scripts/test.sh`, where `WOCKETT_CI` is not set (and on Xcode Cloud's daily
+run when that workflow is enabled; found disabled on 2026-12-15, see below).
 
 | Test (`WockettUITests`) | On the Actions runner | Why |
 | --- | --- | --- |
@@ -230,6 +231,11 @@ which is the other half of why this file exists.
 
 ### `CI Tests` — formerly the workflow that gated `main`
 
+**Disabled as of 2026-12-15** (the App Store Connect API reports the workflow
+as not enabled, last modified 2026-11-13), so there is currently no daily
+Xcode Cloud run and the Actions UI job is the only automatic UI signal. The
+description below is how it runs when enabled.
+
 **Changed on 2026-09-28**: its *Pull Request Changes* start condition was
 replaced by **On a Schedule for a Branch: `main`, daily at 2:00 AM Eastern
 Time** (Joe set it in App Store Connect that day), so the full scheme still
@@ -244,7 +250,7 @@ here as it was.
 | Start condition | **On a Schedule for a Branch** — branch `main`, daily at 2:00 AM Eastern Time (since 2026-09-28; was *Pull Request Changes*, source `Any Branches`, target `main`) |
 | Auto-cancel | On. A newer push to the same source branch cancels the running build. |
 | Action | **Test - iOS** — platform iOS, scheme `PoCSquat`, **Required to Pass**, Test Option `Test (Use Scheme Setting)`, 1 destination |
-| Environment | Xcode **27.2 (27B52)** with the newest macOS offered for it — pinned explicitly, not `Latest Release` (since 2026-11-25, for the iOS 27 SDK rule; was Xcode 26.6 / Tahoe 26.5.1, and macOS 26.6.2 before 2026-09-15, see below). |
+| Environment | **Xcode 26.6 (17F113) / macOS Tahoe 26.5.1**, pinned explicitly, as read from the App Store Connect API on 2026-12-15 (macOS 26.6.2 before 2026-09-15, see below). **To change:** Xcode **27.2 (27B52)** with the newest macOS offered for it, still pinned and not `Latest Release`. That move was decided on 2026-11-25 for the iOS 27 SDK rule and an earlier version of this page recorded it as done, but the setting was never changed. |
 | Clean | **Off** — restores derived data and caches, so runs stay fast |
 | Notifies | Slack `#ci_tests`, all successes and failures. No email recipients. |
 
@@ -257,11 +263,16 @@ run?"
 
 ### `Release Flow` — the only release path
 
+Every Release Flow build since the 26.6 pin, including 230 to 232
+(versions 1.20 to 1.22), was archived with Xcode 26.6. Uploads
+need the iOS 27 SDK from April 2027 (ITMS-90725), so the Environment row
+below has to move to Xcode 27.2 before then.
+
 | | |
 | --- | --- |
 | Start condition | **Manual Start** only, restricted to **`main`**; Pull Request and Tag both **Not Enabled** |
 | Action | **Archive - iOS** — platform iOS, scheme `PoCSquat`, Distribution Preparation **TestFlight and App Store** (changed by Joe 2026-09-23; was TestFlight (Internal Testing Only)) |
-| Environment | Xcode **27.2 (27B52)** with the newest macOS offered for it — pinned explicitly, not `Latest Release` (since 2026-11-25, for the iOS 27 SDK rule; was Xcode 26.6 / Tahoe 26.5.1, and macOS 26.6.2 before 2026-09-15, see below). |
+| Environment | **Xcode 26.6 (17F113) / macOS Tahoe 26.5.1**, pinned explicitly, as read from the App Store Connect API on 2026-12-15 (macOS 26.6.2 before 2026-09-15, see below). **To change:** Xcode **27.2 (27B52)** with the newest macOS offered for it, still pinned and not `Latest Release`. That move was decided on 2026-11-25 for the iOS 27 SDK rule and an earlier version of this page recorded it as done, but the setting was never changed. |
 | Clean | **On** — no cache restore, slower but reproducible. Correct for a release build. |
 | Post-action | **TestFlight Internal Testing** to the internal tester group. Added by Joe 2026-09-23; before that there was none, so a finished build sat in App Store Connect without reaching the TestFlight app. Step 4 of the ship path (test on a phone) depends on it. |
 | Notifies | Slack `#wockett_release_updates`, all successes and failures. No email recipients. |
