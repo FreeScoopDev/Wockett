@@ -631,12 +631,12 @@ Wockett's specifics:
 - **An emergency manual archive** builds whatever is on disk in
   `~/Desktop/Apps/PoCSquat`, which is how build 84 went out without #53.
 - **CI** is GitHub Actions since 2026-09-28: `tests.yml` runs `WockettTests`
-  and `WockettUITests` as two parallel jobs on GitHub's `xcode-27` image (the
-  same Xcode 27.2 Xcode Cloud pins, since 2026-11-25) through the toolkit's `bin/test.sh`, free because the
+  and `WockettUITests` as two parallel jobs on GitHub's `xcode-27` image (Xcode 27.2
+  since 2026-11-25; Xcode Cloud was still on 26.6 when checked on 2026-12-15, see `docs/ci.md`) through the toolkit's `bin/test.sh`, free because the
   repository is public; docs-only changes skip both. The runner is slow: a
   full-scheme run took 32 minutes against Xcode Cloud's 7, and the UI target
   was flaky on it, which is why only the unit job is required. Xcode Cloud
-  runs the full scheme once a day on `main` and Release Flow archives, which
+  runs the full scheme once a day on `main` (when `CI Tests` is enabled; it was disabled on 2026-12-15) and Release Flow archives, which
   keeps its 25 included hours a month. The macOS jobs had been removed on
   2026-09-04 because they billed at 10x on a private repo.
 
