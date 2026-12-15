@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="apple-itunes-app" content="app-id=6794364736">
-    <meta name="description" content="How to use Wockett: your first walk, walking your dog, challenges, making routes, quick tips and answers to common questions.">
+    <meta name="description" content="How to use Wockett: your first walk, walking your dog, challenges, races, making routes, quick tips and answers to common questions.">
     <title>Help | Wockett</title>
     <link rel="icon" href="assets/favicon-64.png" type="image/png">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -15,7 +15,7 @@
     <meta property="og:site_name" content="Wockett">
     <meta property="og:url" content="https://wockett.app/help.html">
     <meta property="og:title" content="Help | Wockett">
-    <meta property="og:description" content="How to use Wockett: your first walk, walking your dog, challenges, making routes, quick tips and answers to common questions.">
+    <meta property="og:description" content="How to use Wockett: your first walk, walking your dog, challenges, races, making routes, quick tips and answers to common questions.">
     <meta property="og:image" content="https://wockett.app/assets/share-card.png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
@@ -50,6 +50,14 @@
           "acceptedAnswer": {
             "@type": "Answer",
             "text": "Challenges, shared routes and the achievement feed need you to be signed in to iCloud in the iPhone Settings app."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "My race steps or updates are late",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "A race shows what each racer's phone last sent, with a \"synced\" time beside every racer. Wockett sends your steps when you open the race or pull down to refresh, and a few times a day in the background, so standings and race notifications can lag by an hour or more. Opening the race brings yours up to date. Steps come from Apple Health, and steps typed in by hand don't count. If your total stays at 0, check in the iPhone Settings app, under Health → Data Access & Devices → Wockett, that Wockett may read steps."
           }
         },
         {
@@ -116,6 +124,7 @@
     <a href="#start">Getting started</a>
     <a href="#pets">Walking your dog</a>
     <a href="#challenges">Challenges</a>
+    <a href="#races">Races</a>
     <a href="#routes">Making routes</a>
     <a href="#health">Health and trends</a>
     <a href="#apple-watch">Apple Watch</a>
@@ -258,6 +267,59 @@
         </div>
     </section>
 
+    <section id="races">
+        <h2>Races</h2>
+        <p class="lead">Race your friends on steps: first to the target wins. A race is joined only through its link.</p>
+
+        <div class="card" data-search id="start-a-race">
+            <h3>Start a race <a class="since" href="whats-new.html#v1-22">New in 1.22</a></h3>
+            <p class="sub">Pick a step target, set a start time and send the link to the people you want to race.</p>
+            <ol class="steps">
+                <li>Open the <span class="ui">Community</span> tab. On the <span class="ui">Races</span> card, tap <span class="ui">Start</span>. Already in a race? Tap <span class="ui">All</span>, then the plus button at the top.</li>
+                <li>Under <span class="ui">Race</span>, pick <span class="ui">Day dash</span> (10,000 steps in 1 day), <span class="ui">Weekend race</span> (20,000 in 3 days), <span class="ui">Week race</span> (50,000 in 7 days) or <span class="ui">Long haul</span> (100,000 in 14 days). Or pick <span class="ui">Custom</span> and set your own target, from 5,000 to 500,000 steps, and a length of 1 to 30 days.</li>
+                <li>Under <span class="ui">Name</span>, type a race name and pick an emoji for the race.</li>
+                <li>Under <span class="ui">Start</span>, set <span class="ui">Starts</span>: at least an hour from now and within the next 14 days. Steps count from the start for everyone, whenever they join.</li>
+                <li>Under <span class="ui">Your racer</span>, pick the emoji that marks you on the course.</li>
+                <li>Tap <span class="ui">Start Race</span>. If Wockett asks, agree to the Terms and let it read your steps from Apple Health.</li>
+                <li>On the <span class="ui">Race created</span> banner, tap <span class="ui">Send Invite</span> and pick Messages, Mail or any app in the share sheet. Only people with the link can join.</li>
+            </ol>
+            <div class="note">A race holds up to 8 racers, you included, and joining closes halfway through. Everyone in the race sees your community name, your emoji and your steps. To call a race off before it starts, tap <span class="ui">Cancel Race</span>. Once it has started, <span class="ui">Delete Race</span> removes it while nobody else is in it; if others are racing, Wockett asks the team to remove it instead. You need to be signed in to iCloud.</div>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Start%20a%20race">Email support</a></p>
+        </div>
+
+        <div class="card" data-search id="join-and-follow-a-race">
+            <h3>Join and follow a race <a class="since" href="whats-new.html#v1-22">New in 1.22</a></h3>
+            <p class="sub">Open the link, join, and watch the course.</p>
+            <ol class="steps">
+                <li>Tap the race link a friend sent you. It opens the race in Wockett. Don't have Wockett yet? The link shows a page with a button to get it; open the link again once it's installed.</li>
+                <li>Under <span class="ui">Your racer</span>, pick your emoji, then tap <span class="ui">Join Race</span>. Everyone in the race sees your community name, your emoji and your steps.</li>
+                <li>The race screen shows the <span class="ui">Course</span>, with each racer's emoji between the start and the finish flag, and the <span class="ui">Standings</span>, with each racer's steps and when their phone last synced. The line at the top gives your place and the gap.</li>
+                <li>Your steps come from Apple Health and count from the race's start. Wockett sends them when you open the race, when you pull down to refresh and a few times a day in the background.</li>
+                <li>To find your races again, open <span class="ui">Community</span> and tap <span class="ui">All</span> on the <span class="ui">Races</span> card. They're listed under <span class="ui">Running</span>, <span class="ui">Upcoming</span> and <span class="ui">Finished</span>.</li>
+                <li>Not sure who a racer is? Tap the More button on their row and choose <span class="ui">Add a label</span>, up to 20 characters. Only you see it, on this iPhone.</li>
+                <li>To nudge a racer while the race is on, tap the More button on their row, choose <span class="ui">Poke</span> and pick a message. You can send one racer up to 3 pokes a day.</li>
+                <li>To stop racing, tap <span class="ui">Leave Race</span>. If you made the race, it's in the More menu at the top. Before the start your entry is removed. After the start you stay in the standings, marked as left, with the steps you had.</li>
+            </ol>
+            <div class="note">Race updates and pokes are notifications your iPhone makes when Wockett checks the race, so they can arrive an hour or more late. Turn them all off in <span class="ui">Settings → Notifications → Race updates</span>, or open a race's More menu and choose <span class="ui">Mute updates for this race</span> or <span class="ui">Mute pokes</span>. Steps typed into Health by hand don't count. Joining closes halfway through a race, or when it has 8 racers. Something wrong? Choose <span class="ui">Report Race</span> in the More menu at the top, or <span class="ui">Report Racer</span> on a racer's row.</div>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Join%20and%20follow%20a%20race">Email support</a></p>
+        </div>
+
+        <div class="card" data-search id="see-the-result-and-race-again">
+            <h3>See the result and race again <a class="since" href="whats-new.html#v1-22">New in 1.22</a></h3>
+            <p class="sub">Who won, a picture to share, and a rematch in one tap.</p>
+            <ol class="steps">
+                <li>The first racer to reach the target wins, and the others race on for the other places until they finish or time runs out. If nobody reaches the target, the leader at the deadline wins.</li>
+                <li>Once your place is settled, a short celebration plays the next time you open the race. Tap <span class="ui">See the Result</span>. Later, open the race from <span class="ui">Finished</span> on the <span class="ui">Races</span> screen and tap the result row under its header.</li>
+                <li><span class="ui">Result</span> shows the <span class="ui">Podium</span> for 1st to 3rd and the <span class="ui">Full order</span>. Racers who reached the target are placed by how long they took; everyone else by steps.</li>
+                <li>A result can read as provisional while it waits for other racers' phones to sync. It becomes final when they have, or a day after the deadline.</li>
+                <li>Under <span class="ui">Share your result</span>, tap <span class="ui">Share Card</span> to send a picture of your own place and steps. It shows no other racer's name or steps, and it's made on your phone.</li>
+                <li>Under <span class="ui">Rematch</span>, tap <span class="ui">Rematch</span>, then <span class="ui">Start Rematch</span>. Wockett makes the same race again, starting tomorrow at 8:00, and opens the share sheet with the new link. Wockett can't invite anyone for you, so send the link to the racers you want back.</li>
+            </ol>
+            <div class="note">Finished races count toward the Races badges in <span class="ui">Streaks &amp; Badges</span>. The <span class="ui">Races</span> screen also keeps <span class="ui">Your racing</span> (races won, races finished and your win streak) and <span class="ui">Rivals</span>, your record against each racer you've met. These are worked out on your iPhone and aren't shared. A race you left has no celebration, share card or rematch.</div>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20See%20the%20result%20and%20race%20again">Email support</a></p>
+        </div>
+    </section>
+
     <section id="routes">
         <h2>Making routes</h2>
         <p class="lead">Build your own route on the map, save a walk you just did, or let Wockett find one for you.</p>
@@ -395,6 +457,11 @@
             <summary>Challenges or the community won't load</summary>
             <p>Challenges, shared routes and the achievement feed need you to be signed in to iCloud in the iPhone Settings app.</p>
             <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20Challenges%20or%20the%20community%20won%27t%20load">Email support</a></p>
+        </details>
+        <details data-search id="my-race-steps-or-updates-are-late">
+            <summary>My race steps or updates are late</summary>
+            <p>A race shows what each racer's phone last sent, with a "synced" time beside every racer. Wockett sends your steps when you open the race or pull down to refresh, and a few times a day in the background, so standings and race notifications can lag by an hour or more. Opening the race brings yours up to date. Steps come from Apple Health, and steps typed in by hand don't count. If your total stays at 0, check in the iPhone Settings app, under Health → Data Access &amp; Devices → Wockett, that Wockett may read steps.</p>
+            <p class="still-stuck">Still stuck? <a href="mailto:support@wockett.app?subject=Wockett%20help%3A%20My%20race%20steps%20or%20updates%20are%20late">Email support</a></p>
         </details>
         <details data-search id="will-my-walks-move-to-a-new-iphone">
             <summary>Will my walks move to a new iPhone?</summary>
