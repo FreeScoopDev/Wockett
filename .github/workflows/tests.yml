@@ -6,9 +6,9 @@
 # every PR blocks until the period resets. The repository is public, so GitHub-hosted runners are free, macOS
 # included, and GitHub's xcode-27 image ships Xcode 27.2 (27B52), used here
 # since 2026-11-25 (macos-26 and Xcode 26.6 before: Apple requires the iOS 27
-# SDK for uploads from April 2027, ITMS-90725). Xcode Cloud is meant to pin the
-# same Xcode but was still on 26.6 when checked on 2026-12-15; docs/ci.md has
-# what is set. The 2026-09-04 reason for leaving GitHub Actions (10x
+# SDK for uploads from April 2027, ITMS-90725). Xcode Cloud's Release Flow is on
+# Latest Release since 2026-12-15, which was this same Xcode that day; when
+# Apple releases a newer one, move the selection here to match (docs/ci.md). The 2026-09-04 reason for leaving GitHub Actions (10x
 # billing on a private repo) no longer applies. Xcode Cloud keeps Release
 # Flow only; see docs/ci.md.
 #

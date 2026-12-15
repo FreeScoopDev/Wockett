@@ -632,7 +632,7 @@ Wockett's specifics:
   `~/Desktop/Apps/PoCSquat`, which is how build 84 went out without #53.
 - **CI** is GitHub Actions since 2026-09-28: `tests.yml` runs `WockettTests`
   and `WockettUITests` as two parallel jobs on GitHub's `xcode-27` image (Xcode 27.2
-  since 2026-11-25; Xcode Cloud was still on 26.6 when checked on 2026-12-15, see `docs/ci.md`) through the toolkit's `bin/test.sh`, free because the
+  since 2026-11-25; Xcode Cloud's Release Flow is on `Latest Release` since 2026-12-15, so move this pin when Apple releases a newer Xcode, see `docs/ci.md`) through the toolkit's `bin/test.sh`, free because the
   repository is public; docs-only changes skip both. The runner is slow: a
   full-scheme run took 32 minutes against Xcode Cloud's 7, and the UI target
   was flaky on it, which is why only the unit job is required. Xcode Cloud
@@ -720,7 +720,8 @@ not call them, so a clone without the toolkit still builds and passes CI.
   the code.** The `Wockett | CI Tests` status goes queued → failed before the
   `… | Test - iOS` child check-run exists on GitHub; nothing compiled. Apple
   had retired the pinned macOS (2026-09-15: 26.6.2 gone, re-pinned to 26.5.1
-  on both workflows). Fix it in App Store Connect → Xcode Cloud → Manage
+  on both workflows; since 2026-12-15 Release Flow is on `Latest Release` and
+  cannot fail this way, the disabled `CI Tests` still can). Fix it in App Store Connect → Xcode Cloud → Manage
   Workflows → Environment, on *both* workflows, then Rebuild. Details in
   `docs/ci.md`.
 - **In multi-step shell, `set -euo pipefail`.** A guard script that fails does not
