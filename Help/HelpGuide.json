@@ -4,7 +4,7 @@
   "page": {
     "title": "Wockett Help",
     "lede": "Tips & tricks for getting the most out of every walk.",
-    "description": "How to use Wockett: your first walk, walking your dog, challenges, making routes, quick tips and answers to common questions."
+    "description": "How to use Wockett: your first walk, walking your dog, challenges, races, making routes, quick tips and answers to common questions."
   },
   "sections": [
     {
@@ -140,6 +140,62 @@
             "When a friend taps the link, the challenge opens in Wockett, ready to join. Don't have Wockett yet? The link shows a page with a button to get it."
           ],
           "note": "Anyone can share a challenge, not just the person who made it. Distances and paces use your units, miles or kilometers."
+        }
+      ]
+    },
+    {
+      "id": "races",
+      "toc": "Races",
+      "title": "Races",
+      "lead": "Race your friends on steps: first to the target wins. A race is joined only through its link.",
+      "articles": [
+        {
+          "id": "start-a-race",
+          "title": "Start a race",
+          "since": "1.22",
+          "sub": "Pick a step target, set a start time and send the link to the people you want to race.",
+          "steps": [
+            "Open the **Community** tab. On the **Races** card, tap **Start**. Already in a race? Tap **All**, then the plus button at the top.",
+            "Under **Race**, pick **Day dash** (10,000 steps in 1 day), **Weekend race** (20,000 in 3 days), **Week race** (50,000 in 7 days) or **Long haul** (100,000 in 14 days). Or pick **Custom** and set your own target, from 5,000 to 500,000 steps, and a length of 1 to 30 days.",
+            "Under **Name**, type a race name and pick an emoji for the race.",
+            "Under **Start**, set **Starts**: at least an hour from now and within the next 14 days. Steps count from the start for everyone, whenever they join.",
+            "Under **Your racer**, pick the emoji that marks you on the course.",
+            "Tap **Start Race**. If Wockett asks, agree to the Terms and let it read your steps from Apple Health.",
+            "On the **Race created** banner, tap **Send Invite** and pick Messages, Mail or any app in the share sheet. Only people with the link can join."
+          ],
+          "note": "A race holds up to 8 racers, you included, and joining closes halfway through. Everyone in the race sees your community name, your emoji and your steps. To call a race off before it starts, tap **Cancel Race**. Once it has started, **Delete Race** removes it while nobody else is in it; if others are racing, Wockett asks the team to remove it instead. You need to be signed in to iCloud."
+        },
+        {
+          "id": "join-and-follow-a-race",
+          "title": "Join and follow a race",
+          "since": "1.22",
+          "sub": "Open the link, join, and watch the course.",
+          "steps": [
+            "Tap the race link a friend sent you. It opens the race in Wockett. Don't have Wockett yet? The link shows a page with a button to get it; open the link again once it's installed.",
+            "Under **Your racer**, pick your emoji, then tap **Join Race**. Everyone in the race sees your community name, your emoji and your steps.",
+            "The race screen shows the **Course**, with each racer's emoji between the start and the finish flag, and the **Standings**, with each racer's steps and when their phone last synced. The line at the top gives your place and the gap.",
+            "Your steps come from Apple Health and count from the race's start. Wockett sends them when you open the race, when you pull down to refresh and a few times a day in the background.",
+            "To find your races again, open **Community** and tap **All** on the **Races** card. They're listed under **Running**, **Upcoming** and **Finished**.",
+            "Not sure who a racer is? Tap the More button on their row and choose **Add a label**, up to 20 characters. Only you see it, on this iPhone.",
+            "To nudge a racer while the race is on, tap the More button on their row, choose **Poke** and pick a message. You can send one racer up to 3 pokes a day.",
+            "To stop racing, tap **Leave Race**. If you made the race, it's in the More menu at the top. Before the start your entry is removed. After the start you stay in the standings, marked as left, with the steps you had."
+          ],
+          "note": "Race updates and pokes are notifications your iPhone makes when Wockett checks the race, so they can arrive an hour or more late. Turn them all off in **Settings → Notifications → Race updates**, or open a race's More menu and choose **Mute updates for this race** or **Mute pokes**. Steps typed into Health by hand don't count. Joining closes halfway through a race, or when it has 8 racers. Something wrong? Choose **Report Race** in the More menu at the top, or **Report Racer** on a racer's row."
+        },
+        {
+          "id": "see-the-result-and-race-again",
+          "title": "See the result and race again",
+          "since": "1.22",
+          "sub": "Who won, a picture to share, and a rematch in one tap.",
+          "steps": [
+            "The first racer to reach the target wins, and the others race on for the other places until they finish or time runs out. If nobody reaches the target, the leader at the deadline wins.",
+            "Once your place is settled, a short celebration plays the next time you open the race. Tap **See the Result**. Later, open the race from **Finished** on the **Races** screen and tap the result row under its header.",
+            "**Result** shows the **Podium** for 1st to 3rd and the **Full order**. Racers who reached the target are placed by how long they took; everyone else by steps.",
+            "A result can read as provisional while it waits for other racers' phones to sync. It becomes final when they have, or a day after the deadline.",
+            "Under **Share your result**, tap **Share Card** to send a picture of your own place and steps. It shows no other racer's name or steps, and it's made on your phone.",
+            "Under **Rematch**, tap **Rematch**, then **Start Rematch**. Wockett makes the same race again, starting tomorrow at 8:00, and opens the share sheet with the new link. Wockett can't invite anyone for you, so send the link to the racers you want back."
+          ],
+          "note": "Finished races count toward the Races badges in **Streaks & Badges**. The **Races** screen also keeps **Your racing** (races won, races finished and your win streak) and **Rivals**, your record against each racer you've met. These are worked out on your iPhone and aren't shared. A race you left has no celebration, share card or rematch."
         }
       ]
     },
@@ -331,6 +387,11 @@
           "id": "challenges-or-the-community-won-t-load",
           "question": "Challenges or the community won't load",
           "answer": "Challenges, shared routes and the achievement feed need you to be signed in to iCloud in the iPhone Settings app."
+        },
+        {
+          "id": "my-race-steps-or-updates-are-late",
+          "question": "My race steps or updates are late",
+          "answer": "A race shows what each racer's phone last sent, with a \"synced\" time beside every racer. Wockett sends your steps when you open the race or pull down to refresh, and a few times a day in the background, so standings and race notifications can lag by an hour or more. Opening the race brings yours up to date. Steps come from Apple Health, and steps typed in by hand don't count. If your total stays at 0, check in the iPhone Settings app, under Health → Data Access & Devices → Wockett, that Wockett may read steps."
         },
         {
           "id": "will-my-walks-move-to-a-new-iphone",
