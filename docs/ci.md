@@ -208,7 +208,7 @@ proven itself, add `UI smoke tests (iOS)` to `requiredChecks` and re-apply.
 (`TEST_RUNNER_WOCKETT_CI` in `tests.yml`), and these tests react to it or to
 the runner's lack of outside services. All of them run on a local
 `scripts/test.sh`, where `WOCKETT_CI` is not set (and on Xcode Cloud's daily
-run when that workflow is enabled; it was disabled on 2026-12-15, see below).
+run when that workflow is enabled; found disabled on 2026-12-15, see below).
 
 | Test (`WockettUITests`) | On the Actions runner | Why |
 | --- | --- | --- |
@@ -263,7 +263,8 @@ run?"
 
 ### `Release Flow` — the only release path
 
-Every build through 232 (version 1.22) was archived with Xcode 26.6. Uploads
+Every Release Flow build since the 26.6 pin, including 230 to 232
+(versions 1.20 to 1.22), was archived with Xcode 26.6. Uploads
 need the iOS 27 SDK from April 2027 (ITMS-90725), so the Environment row
 below has to move to Xcode 27.2 before then.
 
